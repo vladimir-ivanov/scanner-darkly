@@ -69,6 +69,7 @@ describe("Git source checkout", () => {
       await mkdir(join(repo, "docs"), { recursive: true });
       await mkdir(join(repo, "docs", "images"), { recursive: true });
       await mkdir(join(repo, "docs", "src", "assets", "images"), { recursive: true });
+      await mkdir(join(repo, "docs", "src", "docs", "img"), { recursive: true });
       await mkdir(join(repo, "docs", "public", "images"), { recursive: true });
       await mkdir(join(repo, "docs", "nested"), { recursive: true });
       await mkdir(join(repo, "docs", "internal"), { recursive: true });
@@ -79,7 +80,7 @@ describe("Git source checkout", () => {
       await writeFile(join(repo, "docs", "examples", "excluded.md"), "# Excluded example\n");
       await writeFile(
         join(repo, "docs", "guide.mdx"),
-        'import diagram from "images/diagram.svg";\n\n# Guide\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
+        'import diagram from "images/diagram.svg";\nimport keyboard from "@/docs/img/keyboard.png";\nimport {\n  Figure as DemoFigure,\n} from "@/components/figure";\nimport { css } from "@/components/content";\nimport Link from "next/link";\n\n# Guide\n\n<DemoFigure>Preview</DemoFigure>\n\n{css`color: red;`}\n\n<Link href="/guide">Guide</Link>\n\n<img src={require("./images/diagram.svg").default} alt="Required asset" />\n\n<img src={keyboard} alt="Keyboard" />\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
       );
       await writeFile(
         join(repo, "docs", "images", "diagram.svg"),
@@ -89,6 +90,7 @@ describe("Git source checkout", () => {
         join(repo, "docs", "src", "assets", "images", "fallback.svg"),
         '<svg xmlns="http://www.w3.org/2000/svg"><title>Fallback</title></svg>\n',
       );
+      await writeFile(join(repo, "docs", "src", "docs", "img", "keyboard.png"), "test-image");
       await writeFile(
         join(repo, "docs", "nested", "guide.md"),
         "# Nested guide\n\n![Public asset](../images/public-asset.svg)\n\n![Root public](/images/public-asset.svg)\n\n![Missing root](/missing-root.svg)\n",
@@ -142,6 +144,15 @@ describe("Git source checkout", () => {
       expect(stagedGuide).toMatch(
         /export const diagram = "\/static-assets\/[a-f\d]{16}\/diagram\.svg";/,
       );
+      expect(stagedGuide).toMatch(
+        /export const keyboard = "\/static-assets\/[a-f\d]{16}\/keyboard\.png";/,
+      );
+      expect(stagedGuide).toContain('export const DemoFigure = "div";');
+      expect(stagedGuide).toContain(
+        "export const css = (...args) => { const [strings, ...values] = args;",
+      );
+      expect(stagedGuide).toContain('export const Link = "a";');
+      expect(stagedGuide).not.toContain('require("./images/diagram.svg")');
       expect(stagedGuide).toMatch(/!\[Diagram\]\(\/static-assets\/[a-f\d]{16}\/diagram\.svg\)/);
       expect(stagedGuide).toMatch(/!\[Fallback\]\(\/static-assets\/[a-f\d]{16}\/fallback\.svg\)/);
       expect(stagedGuide).toMatch(

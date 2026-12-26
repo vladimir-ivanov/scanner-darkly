@@ -555,10 +555,79 @@ function missingAssetUrlForReference(
   return missingAsset ? assetUrl(site, missingAssetPath(missingAsset)) : undefined;
 }
 
-function normalizeAssetReferences(content: string, site: RspressSite, page: RspressPage): string {
+function importedBindings(bindings: string): string[] {
+  const normalized = bindings.trim();
+  if (!normalized || normalized.startsWith("type ")) return [];
+
+  const names: string[] = [];
+  const defaultBinding = normalized.match(/^([$\w]+)(?=\s*(?:,|$))/)?.[1];
+  if (defaultBinding) names.push(defaultBinding);
+
+  const namespaceBinding = normalized.match(/\*\s+as\s+([$\w]+)/)?.[1];
+  if (namespaceBinding) names.push(namespaceBinding);
+
+  const namedBindings = normalized.match(/\{([^}]*)\}/)?.[1];
+  for (const binding of namedBindings?.split(",") ?? []) {
+    const [imported, local] = binding
+      .trim()
+      .replace(/^type\s+/, "")
+      .split(/\s+as\s+/);
+    if (imported && imported !== "type") names.push(local ?? imported);
+  }
+
+  return names;
+}
+
+function fallbackImportValue(name: string, source: string): string {
+  if (name === "dedent") return "(strings, ...values) => String.raw({ raw: strings }, ...values)";
+  const tags: Record<string, string> = {
+    Image: "img",
+    Link: "a",
+    Video: "video",
+    Figure: "figure",
+  };
+  if (source === "next/image") return '"img"';
+  if (source === "next/link") return '"a"';
+  if (/^[A-Z]/.test(name)) return JSON.stringify(tags[name] ?? "div");
+  return '(...args) => { const [strings, ...values] = args; return Array.isArray(strings) ? strings.reduce((result, part, index) => result + (values[index - 1] ?? "") + part) : null; }';
+}
+
+function replaceOutsideCodeFences(content: string, transform: (prose: string) => string): string {
+  const parts = content.split(/(\r?\n)/);
+  let openFence: string | undefined;
+  let prose = "";
+  let output = "";
+  for (let index = 0; index < parts.length; index += 2) {
+    const line = parts[index] ?? "";
+    const newline = parts[index + 1] ?? "";
+    const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    if (marker) {
+      output += transform(prose);
+      prose = "";
+      output += `${line}${newline}`;
+      if (!openFence) openFence = marker;
+      else if (marker[0] === openFence[0] && marker.length >= openFence.length) {
+        openFence = undefined;
+      }
+    } else if (openFence) {
+      output += `${line}${newline}`;
+    } else {
+      prose += `${line}${newline}`;
+    }
+  }
+  return output + transform(prose);
+}
+
+function normalizeAssetReferences(
+  content: string,
+  site: RspressSite,
+  page: RspressPage,
+  compatibilityImports: Set<string>,
+): string {
+  const remoteSource = site.remoteSourceNames?.includes(page.sourceName) === true;
   const lines = content.split(/(\r?\n)/);
   let openFence: string | undefined;
-  return lines
+  const normalizedContent = lines
     .map((line, index) => {
       if (index % 2 === 1) return line;
       const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
@@ -596,16 +665,52 @@ function normalizeAssetReferences(content: string, site: RspressSite, page: Rspr
         },
       );
       return withHtmlAssets.replace(
-        /^([ \t]*)import[ \t]+([$\w]+)[ \t]+from[ \t]+(["'])([^"']+)\3[ \t]*;?[ \t]*$/gm,
-        (match, indent: string, name: string, _quote: string, reference: string) => {
+        /\brequire\(\s*(["'])(.*?)\1\s*\)(?:\.default)?/g,
+        (match, _quote: string, reference: string) => {
           const url =
             assetUrlForReference(site, page, reference) ??
             missingAssetUrlForReference(site, page, reference);
-          return url ? `${indent}export const ${name} = ${JSON.stringify(url)};` : match;
+          return url ? JSON.stringify(url) : match;
         },
       );
     })
     .join("");
+
+  return replaceOutsideCodeFences(normalizedContent, (prose) => {
+    const withAssetImports = prose.replace(
+      /^([ \t]*)import[ \t]+([\s\S]+?)[ \t]+from[ \t]+(["'])([^"']+)\3[ \t]*;?[ \t]*$/gm,
+      (match, indent: string, bindings: string, _quote: string, reference: string) => {
+        const defaultName = bindings.trim().match(/^([$\w]+)$/)?.[1];
+        if (!defaultName) return match;
+        const url =
+          assetUrlForReference(site, page, reference) ??
+          missingAssetUrlForReference(site, page, reference);
+        return url ? `${indent}export const ${defaultName} = ${JSON.stringify(url)};` : match;
+      },
+    );
+    if (!remoteSource) return withAssetImports;
+
+    return withAssetImports
+      .replace(
+        /^([ \t]*)import[ \t]+(["'])([^"']+)\2[ \t]*;?[ \t]*$/gm,
+        (_match, _indent: string, _quote: string, source: string) => {
+          compatibilityImports.add(source);
+          return "";
+        },
+      )
+      .replace(
+        /^([ \t]*)import[ \t]+([\s\S]+?)[ \t]+from[ \t]+(["'])([^"']+)\3[ \t]*;?[ \t]*$/gm,
+        (match, indent: string, bindings: string, _quote: string, source: string) => {
+          if (bindings.trim().startsWith("type ")) return "";
+          const names = importedBindings(bindings);
+          if (names.length === 0) return match;
+          compatibilityImports.add(source);
+          return names
+            .map((name) => `${indent}export const ${name} = ${fallbackImportValue(name, source)};`)
+            .join("\n");
+        },
+      );
+  });
 }
 
 function generatedLandingPage(site: RspressSite): string {
@@ -679,6 +784,7 @@ async function writeIfChanged(path: string, content: string): Promise<void> {
 
 export async function stageRspress(siteDir: string, site: RspressSite): Promise<void> {
   const stagingSite = stageSiteWithGeneratedHome(site);
+  const compatibilityImports = new Set<string>();
   await mkdir(siteDir, { recursive: true });
   const previous = await readManifest(siteDir);
   const expectedFiles = new Set([
@@ -705,8 +811,15 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
       normalizeCodeFenceLanguages(normalizeScalarFrontmatter(page.content, destination)),
       stagingSite,
       page,
+      compatibilityImports,
     );
     await writeIfChanged(destination, rewriteReadmeLinks(content, page));
+  }
+
+  if (compatibilityImports.size > 0) {
+    console.warn(
+      `Remote MDX imports not bundled with the source were replaced with placeholders: ${[...compatibilityImports].sort().join(", ")}`,
+    );
   }
 
   for (const asset of stagingSite.assets ?? []) {

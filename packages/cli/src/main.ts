@@ -128,6 +128,9 @@ function referencedAssets(content: string): AssetReference[] {
   for (const match of prose.matchAll(/^\s*import\s*(["'])(.*?)\1/gm)) {
     add(match[2] ?? "", match.index ?? 0);
   }
+  for (const match of prose.matchAll(/\brequire\(\s*(["'])(.*?)\1\s*\)/g)) {
+    add(match[2] ?? "", match.index ?? 0);
+  }
   return references;
 }
 
@@ -160,6 +163,7 @@ async function collectRspressAssets(
         );
       }
       const sourceCandidates = [sourceRelativePath];
+      if (relPath.startsWith("@/")) sourceCandidates.push(`src/${relPath.slice(2)}`);
       const normalizedReference = relPath.replaceAll("\\", "/");
       const imagesSegment = normalizedReference.lastIndexOf("images/");
       if (imagesSegment >= 0) {
