@@ -40,6 +40,18 @@ To build documentation directly from Biome's GitHub repository:
 npm run darkly -- build --source https://github.com/biomejs/biome --ref main
 ```
 
+Once this repository is public, you can run the CLI directly from GitHub
+without publishing it to npm:
+
+```sh
+npx --yes github:vladimirivanov/scanner-darkly#main --help
+npx --yes github:vladimirivanov/scanner-darkly#main build --source https://github.com/biomejs/biome --ref main
+```
+
+This installs the repository's root `darkly` binary and builds its bundled
+entry point during package preparation. Use a version tag instead of `main`
+when you need a reproducible CLI version.
+
 Use `serve` instead of `build` to browse the generated documentation locally.
 `--ref` accepts a branch, tag, or commit; `--subdir` selects a directory within
 the repository. Git sources skip link, anchor, and image validation by default because
@@ -120,7 +132,7 @@ applies formatting; `npm run format:check` verifies it).
 The three workspace packages use Changesets as one fixed version group. Add a
 release note with `npm run changeset`, then apply accumulated version bumps
 with `npm run version-packages`. Publishing remains a deliberate manual step;
-the packages are currently private.
+the workspace packages are currently private.
 
 Lefthook installs language-agnostic Git hooks during dependency installation.
 Pre-commit formats and lints staged files, and pre-push runs typecheck, lint,

@@ -1,15 +1,24 @@
 {
   "name": "scanner-darkly",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
+  "bin": {
+    "darkly": "dist/darkly.mjs"
+  },
   "workspaces": [
     "packages/*"
+  ],
+  "files": [
+    "dist/"
   ],
   "type": "module",
   "scripts": {
     "darkly": "tsx packages/cli/src/main.ts",
     "serve": "tsx packages/cli/src/main.ts serve",
     "build": "tsx packages/cli/src/main.ts build",
+    "build:cli": "node scripts/build-cli.mjs",
+    "prepack": "npm run build:cli",
     "changeset": "changeset",
     "version-packages": "changeset version",
     "typecheck": "turbo run typecheck",
@@ -20,9 +29,20 @@
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "prepare": "lefthook install"
   },
+  "dependencies": {
+    "@rspress/core": "2.1.6",
+    "@rspress/shared": "2.1.6",
+    "chokidar": "4.0.3",
+    "commander": "15.1.0",
+    "picomatch": "4.0.7",
+    "smol-toml": "1.9.1",
+    "tinyglobby": "0.2.15",
+    "zod": "4.6.7"
+  },
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
     "@types/node": "22.19.11",
+    "esbuild": "^0.28.2",
     "lefthook": "^2.3.3",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
