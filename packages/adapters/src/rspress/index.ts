@@ -470,7 +470,7 @@ export function runRspress(
     const args = [rspressBin, command];
     const port = options.port ?? 3000;
     if (command === "dev") args.push("--port", String(port));
-    const showOutput = command !== "dev" || options.verbose === true;
+    const showOutput = options.verbose === true;
     const child = spawn(process.execPath, args, {
       cwd: siteDir,
       stdio: ["inherit", "pipe", "pipe"],

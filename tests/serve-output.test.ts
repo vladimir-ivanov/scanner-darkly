@@ -1,10 +1,12 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile as execFileCallback, spawn, type ChildProcess } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
+const execFile = promisify(execFileCallback);
 const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
 const wordmark = "S C A N N E R  D A R K L Y";
 
@@ -184,6 +186,24 @@ exclude = []
       } finally {
         await stopServe(verbose.child);
       }
+
+      const buildArgs = ["--import", "tsx", cliPath, "build", "--config", configPath];
+      const quietBuild = await execFile(process.execPath, buildArgs, {
+        cwd: process.cwd(),
+        timeout: 120_000,
+      });
+      const outputDir = join(root, ".darkly", "site", "rspress", "doc_build");
+      expect(quietBuild.stdout).toContain(wordmark);
+      expect(quietBuild.stdout).toContain(outputDir);
+      expect(quietBuild.stdout).not.toContain("Rspress v");
+      await expect(stat(join(outputDir, "index.html"))).resolves.toBeDefined();
+
+      const verboseBuild = await execFile(process.execPath, [...buildArgs, "--verbose"], {
+        cwd: process.cwd(),
+        timeout: 120_000,
+      });
+      expect(verboseBuild.stdout).toContain("Rspress v");
+      expect(verboseBuild.stdout).toContain(outputDir);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

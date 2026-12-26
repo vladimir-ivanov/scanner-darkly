@@ -14,12 +14,14 @@ additions, edits, and removals.
 npm run darkly -- serve
 npm run darkly -- serve --verbose
 npm run darkly -- build --source https://github.com/biomejs/biome --ref main
+npm run darkly -- build --source https://github.com/biomejs/biome --ref main --verbose
 npm run darkly -- serve --source https://github.com/biomejs/biome --ref main
 ```
 
 By default, `serve` prints the Scanner Darkly banner and local URL after the
 viewer is ready. Add `--verbose` to include Rspress development output; Rspress
-errors are shown in either mode.
+errors are shown in either mode. `build` prints the static output directory;
+add `--verbose` to include Rspress build output.
 
 The `--source` option overrides sources from the config for that command.
 `--ref` accepts a branch, tag, or commit, and `--subdir` selects a directory

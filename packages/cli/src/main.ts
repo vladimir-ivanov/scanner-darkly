@@ -455,6 +455,7 @@ program
   .command("build")
   .description("Stage local or Git Markdown sources and build the Rspress site")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
+  .option("-v, --verbose", "show Rspress build output")
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
@@ -467,6 +468,7 @@ program
   .action(
     async ({
       config: configPath,
+      verbose,
       source,
       ref,
       subdir,
@@ -474,6 +476,7 @@ program
       minReadmeWords,
     }: {
       config: string;
+      verbose?: boolean;
       source?: string;
       ref: string;
       subdir: string;
@@ -497,7 +500,13 @@ program
         if (config.viewer.target === "mdbook") {
           await runMdBook(siteDir, "build", config.viewer.mdbook.binary);
         } else {
-          await runRspress(siteDir, "build");
+          await runRspress(siteDir, "build", { verbose: verbose === true });
+          console.log();
+          console.log(chalk.bold.cyan(scannerDarklyWordmark));
+          console.log(chalk.dim("Documentation build complete."));
+          console.log(
+            `\n  ${chalk.dim("Static site")} ${chalk.cyan(resolve(siteDir, "doc_build"))}\n`,
+          );
         }
         if (program.opts().timings) {
           console.log(`Build timings: ${Date.now() - started}ms total`);

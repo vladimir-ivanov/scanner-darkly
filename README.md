@@ -53,6 +53,9 @@ npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly --help
 npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --source https://github.com/biomejs/biome --ref main
 ```
 
+The build prints the static site's output directory. Add `--verbose` to include
+Rspress build logs.
+
 This installs the repository's root `darkly` binary and builds its bundled
 entry point during package preparation. Use a version tag instead of `main`
 when you need a reproducible CLI version.
