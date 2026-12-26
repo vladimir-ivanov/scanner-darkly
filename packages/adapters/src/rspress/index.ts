@@ -366,7 +366,7 @@ function generatedLandingPage(site: RspressSite): string {
     "pageType: home",
     "hero:",
     `  badge: ${JSON.stringify(scannerDarklyWordmark)}`,
-    `  name: ${JSON.stringify(site.title)}`,
+    `  name: ${JSON.stringify(scannerDarklyWordmark)}`,
     `  text: ${JSON.stringify("Your documentation, brought into focus.")}`,
     `  tagline: ${JSON.stringify("Explore the Markdown already living in your repositories, organized into one clear view.")}`,
   ];

@@ -63,6 +63,7 @@ describe("Rspress staging", () => {
       expect(home).toContain("pageType: home");
       expect(home).toContain("features:");
       expect(home).toContain("S C A N N E R  D A R K L Y");
+      expect(home).toContain('name: "S C A N N E R  D A R K L Y"');
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }

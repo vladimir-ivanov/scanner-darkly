@@ -96,6 +96,7 @@ body {
   font-family: var(--rp-font-family-mono);
   font-size: 0.76rem;
   letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .rp-doc-layout__sidebar {
@@ -132,6 +133,7 @@ body {
 
 .rp-home-hero__title-brand {
   width: auto;
+  text-transform: uppercase;
 }
 
 .rp-home-hero__tagline {
