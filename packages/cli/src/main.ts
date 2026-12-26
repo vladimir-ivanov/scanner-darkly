@@ -1,8 +1,9 @@
 import { resolve, dirname, relative, sep, isAbsolute, posix, join } from "node:path";
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 import { watch } from "chokidar";
 import { resolveGitSource } from "./git-source.js";
 import picomatch from "picomatch";
@@ -25,6 +26,7 @@ import {
   filterShortReadmes,
   detectArtifacts,
   generateEntityRelationshipGraph,
+  generateLlmExport,
   generateRepositoryGraph,
   generateServiceTopologyGraph,
   generateWorkspaceDependencyGraph,
@@ -32,6 +34,7 @@ import {
   scanLocalSource,
   validateScannedPages,
   type DiagramGraph,
+  type LlmExportPage,
   type StructuralArtifact,
   type Finding,
 } from "@darkly/core";
@@ -452,6 +455,108 @@ function configuredSources(
   }));
 }
 
+interface ExportSourceOptions {
+  source?: string;
+  ref: string;
+  subdir: string;
+  exclude: string[];
+  minReadmeWords?: number;
+}
+
+async function collectExportPages(
+  configPath: string,
+  options: ExportSourceOptions,
+): Promise<{ config: Awaited<ReturnType<typeof loadConfig>>; pages: LlmExportPage[] }> {
+  const { source, ref, subdir, exclude, minReadmeWords } = options;
+  if (!source && (ref !== "HEAD" || subdir !== ".")) {
+    throw new Error("--ref and --subdir require --source.");
+  }
+  const absoluteConfigPath = resolve(configPath);
+  const config = await loadConfig(absoluteConfigPath);
+  const configDirectory = dirname(absoluteConfigPath);
+  const selectedSources = configuredSources(
+    config,
+    source ? { url: source, ref, subdir } : undefined,
+    exclude,
+  );
+  if (selectedSources.length === 0) {
+    throw new Error(`No sources configured in ${absoluteConfigPath}.`);
+  }
+
+  const pages: LlmExportPage[] = [];
+  for (const configuredSource of selectedSources) {
+    if (!configuredSource.url && !configuredSource.path) {
+      throw new Error(`Source "${configuredSource.name}" has no repository URL or local path.`);
+    }
+    let sourceRoot: string;
+    if (configuredSource.url) {
+      sourceRoot = await resolveGitSource(
+        configuredSource.url,
+        configuredSource.ref,
+        resolve(configDirectory, config.cache_dir, "sources"),
+        true,
+        configuredSource.subdir,
+        program.opts().nonInteractive === true || process.env.CI === "true",
+      );
+    } else {
+      sourceRoot = resolve(configDirectory, configuredSource.path ?? "");
+    }
+    const root = resolve(sourceRoot, configuredSource.subdir);
+    const rootRelative = relative(resolve(sourceRoot), root);
+    if (isAbsolute(rootRelative) || rootRelative === ".." || rootRelative.startsWith(`..${sep}`)) {
+      throw new Error(
+        `Source "${configuredSource.name}" subdir must stay inside its repository: ${configuredSource.subdir}`,
+      );
+    }
+    const rootInfo = await stat(root);
+    if (!rootInfo.isDirectory()) {
+      throw new Error(`Source "${configuredSource.name}" is not a directory: ${root}`);
+    }
+    const scanned = await scanLocalSource(root, configuredSource.include, configuredSource.exclude);
+    const documents = filterShortReadmes(scanned, minReadmeWords ?? 0);
+    for (const document of documents) {
+      pages.push({
+        sourceName: configuredSource.name,
+        mount: configuredSource.mount,
+        relPath: document.relPath,
+        title: inferPageTitle(document.content, document.relPath),
+        content: document.content,
+        ...(configuredSource.url ? { sourceUrl: configuredSource.url } : {}),
+      });
+    }
+  }
+  return { config, pages };
+}
+
+async function readBundledSkill(): Promise<string> {
+  const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    resolve(moduleDirectory, "..", "SKILL.md"),
+    resolve(moduleDirectory, "..", "..", "..", "SKILL.md"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return await readFile(candidate, "utf8");
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    }
+  }
+  throw new Error("Could not locate the bundled SKILL.md file.");
+}
+
+function skillInstallTargets(options: { global?: boolean; target?: string }): string[] {
+  if (options.target) {
+    return [resolve(options.target, "scanner-darkly", "SKILL.md")];
+  }
+  if (options.global) {
+    const home = homedir();
+    return [".agents", ".claude", ".cursor", ".gemini", ".copilot"].map((directory) =>
+      join(home, directory, "skills", "scanner-darkly", "SKILL.md"),
+    );
+  }
+  return [resolve(process.cwd(), ".agents", "skills", "scanner-darkly", "SKILL.md")];
+}
+
 program
   .name("darkly")
   .description("Scan repositories and build a navigable documentation site.")
@@ -844,6 +949,31 @@ program
   });
 
 program
+  .command("skill")
+  .description("Manage Scanner Darkly agent skills")
+  .command("install")
+  .description("Install SKILL.md into project or global agent skill directories")
+  .option("--global", "install into global agent skill directories")
+  .option("--target <directory>", "install under a custom skills directory")
+  .action(async ({ global: globalInstall, target }: { global?: boolean; target?: string }) => {
+    try {
+      const skill = await readBundledSkill();
+      const destinations = skillInstallTargets({
+        ...(globalInstall ? { global: globalInstall } : {}),
+        ...(target ? { target } : {}),
+      });
+      for (const destination of destinations) {
+        await mkdir(dirname(destination), { recursive: true });
+        await writeFile(destination, skill, "utf8");
+        console.log(`Installed Scanner Darkly skill at ${destination}`);
+      }
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+  });
+
+program
   .command("config")
   .description("Inspect project configuration")
   .command("check")
@@ -985,6 +1115,74 @@ program
           if (findings.length === 0) console.log("No findings.");
         }
         if (findings.some((item) => item.severity === "error")) process.exitCode = 1;
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
+    },
+  );
+
+program
+  .command("export")
+  .description("Export scanned documentation in deterministic machine-readable formats")
+  .option("-c, --config <file>", "configuration file", defaultConfigPath)
+  .option("--llm", "write llms.txt and llms-full.txt")
+  .option("--source <url>", "Git repository URL to export instead of configured sources")
+  .option("--ref <ref>", "Git branch, tag, or commit to export", "HEAD")
+  .option("--subdir <path>", "repository subdirectory to export", ".")
+  .option(
+    "--exclude <path-or-glob>",
+    "exclude a source directory or glob (repeatable)",
+    collectOptionValue,
+    [],
+  )
+  .option(
+    "--min-readme-words <count>",
+    "omit README pages with fewer than this many prose words",
+    Number,
+  )
+  .option("-o, --output <directory>", "directory for exported files", ".")
+  .action(
+    async ({
+      config: configPath,
+      llm,
+      source,
+      ref,
+      subdir,
+      exclude,
+      minReadmeWords,
+      output,
+    }: {
+      config: string;
+      llm?: boolean;
+      source?: string;
+      ref: string;
+      subdir: string;
+      exclude: string[];
+      minReadmeWords?: number;
+      output: string;
+    }) => {
+      try {
+        if (!llm) {
+          throw new Error("Specify --llm to export llms.txt and llms-full.txt.");
+        }
+        const { config, pages } = await collectExportPages(configPath, {
+          ...(source ? { source } : {}),
+          ref,
+          subdir,
+          exclude,
+          ...(minReadmeWords !== undefined ? { minReadmeWords } : {}),
+        });
+        const result = generateLlmExport(pages, { title: config.site.title });
+        const outputDirectory = resolve(output);
+        await mkdir(outputDirectory, { recursive: true });
+        const indexPath = join(outputDirectory, "llms.txt");
+        const fullPath = join(outputDirectory, "llms-full.txt");
+        await writeFile(indexPath, result.llmsTxt, "utf8");
+        await writeFile(fullPath, result.llmsFullTxt, "utf8");
+        console.log(`Exported ${pages.length} page(s):`);
+        console.log(`  ${indexPath}`);
+        console.log(`  ${fullPath}`);
       } catch (error) {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;

@@ -10,7 +10,8 @@
     "packages/*"
   ],
   "files": [
-    "dist/"
+    "dist/",
+    "SKILL.md"
   ],
   "type": "module",
   "scripts": {

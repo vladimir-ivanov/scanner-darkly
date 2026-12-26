@@ -19,4 +19,13 @@ export {
   type DiagramNode,
   type DiagramSource,
 } from "./diagrams.js";
+export {
+  generateLlmExport,
+  mountedPagePath,
+  orderLlmExportPages,
+  summarizeMarkdown,
+  type LlmExportOptions,
+  type LlmExportPage,
+  type LlmExportResult,
+} from "./export/llm.js";
 export { validateScannedPages, type Finding, type ValidationPage } from "./scan/validate.js";

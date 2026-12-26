@@ -1,0 +1,133 @@
+---
+name: scanner-darkly
+description: Inspect Markdown documentation across local or remote Git repositories, scaffold darkly.toml, audit links, and export deterministic LLM context with Scanner Darkly. Use when exploring another repository's docs without polluting the workspace, configuring Scanner Darkly, or collecting documentation context for a task.
+---
+
+# Scanner Darkly
+
+Scanner Darkly turns Markdown already living in a local folder or Git repository into a clean navigation tree. It can stage a browsable Rspress site, audit links and assets, generate deterministic architecture diagrams, and export deterministic LLM context. The core is deterministic and does not call an LLM or require API keys.
+
+## Invocation
+
+Use the `darkly` binary when it is already available. From a checkout of Scanner Darkly, use `npm run darkly --`. Otherwise invoke the GitHub package with `npx`:
+
+```sh
+npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly --help
+```
+
+Node.js 22.12 or newer is required. Git sources also require the `git` executable.
+
+For private Azure DevOps or other Git repositories, provide credentials through the environment instead of writing secrets into `darkly.toml`:
+
+```sh
+DARKLY_GIT_TOKEN="<personal-access-token>" darkly build --source https://dev.azure.com/<org>/<project>/_git/<repo> --ref main --non-interactive --no-open
+```
+
+## Workflow 1: Explore an external or internal repository
+
+Do not clone or modify the target repository when you only need its documentation. Build or export directly from the Git URL with filters:
+
+```sh
+# Build a temporary static site, omitting tiny crate/package README stubs.
+darkly build --source https://github.com/<org>/<repo> --ref main --min-readme-words 20 --no-open
+
+# Exclude noisy directories or glob patterns (repeatable, source-relative).
+darkly build --source https://github.com/<org>/<repo> --exclude tests --exclude '**/fixtures/**' --no-open
+
+# Inspect validation findings without building a viewer.
+darkly scan --source https://github.com/<org>/<repo> --json
+```
+
+For an Azure DevOps repository, use its standard Git URL:
+
+```sh
+darkly build --source https://dev.azure.com/<org>/<project>/_git/<repo> --ref main --min-readme-words 20 --no-open
+```
+
+To collect documentation context for reasoning or RAG, export deterministic `llms.txt` and `llms-full.txt` files. `llms.txt` is an ordered index of mounted paths, titles, and short summaries; `llms-full.txt` concatenates the ordered Markdown pages with source/path metadata.
+
+```sh
+darkly export --llm --source https://github.com/<org>/<repo> --ref main --min-readme-words 20 --output ./tmp/docs-context
+```
+
+Remote checkouts are cached under `cache_dir` (default `.darkly`). Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
+
+## Workflow 2: Scaffold or refine `darkly.toml`
+
+1. Inspect the repository layout for documentation roots (`docs/`, `packages/*`, `crates/*`, `src/`) and structural files (`package.json` workspaces, `Cargo.toml`, `schema.prisma`, `*.sql`, `docker-compose.yml`).
+2. Create a starter configuration with `darkly init` (use `--non-interactive` in CI), or write `darkly.toml` directly.
+3. Validate with `darkly config check darkly.toml`, then preview with `darkly serve --config darkly.toml`.
+
+A practical configuration template:
+
+```toml
+cache_dir = ".darkly"
+
+[site]
+title = "Project Docs"
+base = "/"
+
+[viewer]
+target = "rspress"
+
+[viewer.rspress]
+port = 3000
+
+[[sources]]
+name = "project"
+path = "."
+mount = "/"
+include = ["**/*.md", "**/*.mdx"]
+exclude = [
+  "**/.git/**",
+  "**/.darkly/**",
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/target/**",
+  "**/tests/**",
+  "**/benches/**",
+  "**/vendor/**",
+  "**/CHANGELOG*.md",
+]
+
+# For a remote source, replace path with:
+# url = "https://dev.azure.com/<org>/<project>/_git/<repo>"
+# ref = "main"
+# subdir = "docs"
+
+[nav]
+max_depth = 4
+transparent = ["src", "lib"]
+collapse_chains = true
+order_by = "order-then-title"
+
+[diagrams]
+enabled = ["workspace-deps", "repo-map", "prisma-erd", "service-topology"]
+mount = "/architecture"
+```
+
+Configuration rules that matter:
+
+- Every `[[sources]]` entry needs exactly one of `path` or `url`, plus a unique `name`; `mount` sets its URL prefix.
+- Use `nav.transparent` to hide structural directory levels such as `src`, and `nav.collapse_chains = true` to fold single-child directories in navigation.
+- Only list diagram generators that match detected files: `workspace-deps` for package/Cargo workspaces, `repo-map` for multiple sources, `prisma-erd` for Prisma or SQL schemas, and `service-topology` for Docker Compose.
+- In interactive terminals, `darkly init` and `darkly serve` can suggest diagram generators and save the choice to `darkly.toml`. In CI (`CI=true`) or with `--non-interactive`, no prompts are shown and the config is followed strictly.
+- Keep secrets out of config. Use `DARKLY_GIT_TOKEN` or existing Git credential helpers.
+
+## Useful commands
+
+- `darkly init [--config <file>]` — create a starter `darkly.toml`.
+- `darkly config check [file]` — validate a configuration file.
+- `darkly scan [--source <url>] [--json]` — validate Markdown links without staging a viewer.
+- `darkly serve [--source <url>]` — stage and live-serve documentation.
+- `darkly build [--source <url>] [--output <dir>] [--no-open]` — build a static site.
+- `darkly export --llm [--source <url>] [--output <dir>]` — write `llms.txt` and `llms-full.txt`.
+- `darkly skill install [--global] [--target <dir>]` — install this skill for supported agent directories.
+- `darkly clean` — remove generated cache data.
+
+## Guardrails
+
+- Prefer `--source` builds or `darkly export --llm` over cloning external repositories into the user's workspace.
+- Do not invent credentials or commit tokens into configuration files.
+- Generated sites include the source documentation; respect its license before publishing or redistributing output.
+- Keep `@darkly/core` deterministic and free of LLM/vendor SDK dependencies when extending the project.

@@ -29,6 +29,13 @@ The project targets Node.js 22.12 or newer. Install dependencies with
   topology maps. Diagrams are opt-in through `[diagrams]` in `darkly.toml`,
   rendered as linked React SVG in Rspress, and available as Mermaid Markdown or
   a viewer-neutral JSON graph IR.
+- **Deterministic LLM context export:** `darkly export --llm` writes an ordered
+  `llms.txt` index (mounted paths, titles, and summaries) and a concatenated
+  `llms-full.txt` Markdown bundle for RAG or agent context, with no LLM or API
+  dependencies.
+- **Installable agent skill:** ships a standard `SKILL.md` for Claude Code,
+  Cursor, GitHub Copilot, and Gemini CLI; `darkly skill install` installs it
+  into `.agents/skills/` or global agent skill directories.
 - **Guided setup and CI safety:** `darkly init` creates a starter
   `darkly.toml`; interactive `init` and `serve` runs can suggest diagram
   generators based on detected project files and save the choice to config,
@@ -92,6 +99,35 @@ Create a starter config with `npm run darkly -- init`. In an interactive
 terminal, `init` and `serve` detect structural files and offer to save the
 matching generators to `darkly.toml`; in CI (`CI=true`) or with
 `--non-interactive`, they skip prompts and follow the config strictly.
+
+### LLM context exports and agent skill
+
+Export scanned documentation as deterministic files suitable for LLM context
+windows or RAG ingestion:
+
+```sh
+npm run darkly -- export --llm --source https://github.com/biomejs/biome --ref main --min-readme-words 20 --output ./llm-context
+```
+
+This writes `llms.txt` (an ordered index of mounted paths, titles, and short
+summaries) and `llms-full.txt` (all selected Markdown concatenated with page
+metadata) to the output directory. The command respects `[[sources]]`,
+`--exclude`, `--min-readme-words`, and cached Git checkouts just like `build`
+and `serve`, and does not require any AI SDK or API key.
+
+Scanner Darkly also ships a standard `SKILL.md` agent skill describing
+cross-repository exploration and `darkly.toml` scaffolding workflows. Install
+it for the current project or globally:
+
+```sh
+npm run darkly -- skill install
+npm run darkly -- skill install --global
+npm run darkly -- skill install --target ./my-skills
+```
+
+The project default writes `.agents/skills/scanner-darkly/SKILL.md`. `--global`
+installs into the `.agents`, `.claude`, `.cursor`, `.gemini`, and `.copilot`
+skill directories under your home directory.
 
 To build documentation directly from Biome's GitHub repository:
 
