@@ -190,7 +190,14 @@ export function inferPageTitle(content: string, filePath: string): string {
   if (heading) return heading;
 
   const filename = filePath.split("/").at(-1) ?? "Overview";
-  return filename.replace(/\.mdx?$/i, "").replaceAll("-", " ");
+  const title = filename.replace(/\.mdx?$/i, "");
+  if (title.toLowerCase() === "index") {
+    const parent = filePath.split("/").at(-2);
+    if (!parent) return "Overview";
+    const parentTitle = parent.replaceAll(/[-_]+/g, " ");
+    return parentTitle.charAt(0).toUpperCase() + parentTitle.slice(1);
+  }
+  return title.replaceAll("-", " ");
 }
 
 function pageRoute(page: RspressPage): string {
