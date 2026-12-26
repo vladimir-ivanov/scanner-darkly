@@ -26,7 +26,7 @@
     "format:check": "oxfmt --check .",
     "test": "vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "prepare": "lefthook install && npm run build:cli"
+    "prepare": "node scripts/prepare.mjs"
   },
   "dependencies": {
     "@rspress/core": "2.1.6",
