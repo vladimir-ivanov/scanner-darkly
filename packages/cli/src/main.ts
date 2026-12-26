@@ -21,6 +21,7 @@ import {
 } from "@darkly/core";
 import chalk from "chalk";
 import { Command } from "commander";
+import { openInBrowser } from "./open-browser.js";
 
 const program = new Command();
 const defaultConfigPath = "darkly.toml";
@@ -456,6 +457,7 @@ program
   .description("Stage local or Git Markdown sources and build the Rspress site")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
   .option("-v, --verbose", "show Rspress build output")
+  .option("--no-open", "do not open a remote static build in the browser")
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
@@ -469,6 +471,7 @@ program
     async ({
       config: configPath,
       verbose,
+      open,
       source,
       ref,
       subdir,
@@ -477,6 +480,7 @@ program
     }: {
       config: string;
       verbose?: boolean;
+      open?: boolean;
       source?: string;
       ref: string;
       subdir: string;
@@ -501,12 +505,21 @@ program
           await runMdBook(siteDir, "build", config.viewer.mdbook.binary);
         } else {
           await runRspress(siteDir, "build", { verbose: verbose === true });
+          const outputDir = resolve(siteDir, "doc_build");
           console.log();
           console.log(chalk.bold.cyan(scannerDarklyWordmark));
           console.log(chalk.dim("Documentation build complete."));
-          console.log(
-            `\n  ${chalk.dim("Static site")} ${chalk.cyan(resolve(siteDir, "doc_build"))}\n`,
-          );
+          console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(outputDir)}\n`);
+          if (sourceOverride && open !== false && process.stdout.isTTY) {
+            try {
+              await openInBrowser(resolve(outputDir, "index.html"));
+              console.log(chalk.dim("Opened the index page in your browser."));
+            } catch (error) {
+              console.error(
+                `Could not open the index page in a browser: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          }
         }
         if (program.opts().timings) {
           console.log(`Build timings: ${Date.now() - started}ms total`);

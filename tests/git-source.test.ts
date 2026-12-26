@@ -87,6 +87,7 @@ describe("Git source checkout", () => {
           "main",
           "--subdir",
           "docs",
+          "--no-open",
         ],
         { cwd: process.cwd(), timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
       );
