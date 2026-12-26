@@ -1,0 +1,28 @@
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+.cache/
+.darkly/
+.turbo/
+
+# IDE and editor settings
+.idea/
+.vscode/
+.fleet/
+.zed/
+*.iml
+*.code-workspace
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs, caches, and OS files
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+roadmap.md

@@ -1,0 +1,14 @@
+pre-commit:
+  commands:
+    format:
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,md,mdx,yml,yaml,toml,css}"
+      run: npx oxfmt --write {staged_files}
+      stage_fixed: true
+    lint:
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs}"
+      run: npx oxlint {staged_files}
+
+pre-push:
+  commands:
+    checks:
+      run: npm run typecheck && npm run lint && npm test && npm run check:boundaries

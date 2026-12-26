@@ -1,0 +1,19 @@
+{
+  "name": "@darkly/adapters",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@darkly/core": "0.1.0",
+    "@rspress/core": "2.1.6",
+    "@rspress/shared": "2.1.6"
+  }
+}

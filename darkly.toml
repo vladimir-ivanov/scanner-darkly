@@ -1,0 +1,47 @@
+cache_dir = ".darkly/repo"
+
+[site]
+title = "Scanner Darkly"
+base = "/"
+
+[viewer]
+target = "rspress"
+
+[viewer.rspress]
+nav_form = "files"
+port = 3000
+
+[[sources]]
+name = "scanner-darkly"
+path = "."
+mount = "/"
+include = ["**/*.md", "**/*.mdx"]
+exclude = [
+  "**/.git/**",
+  "**/.darkly/**",
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/target/**",
+  "**/vendor/**",
+  "**/tests/**",
+  "**/benches/**",
+  "**/CHANGELOG*.md",
+]
+
+[nav]
+max_depth = 3
+transparent = ["src", "lib"]
+collapse_chains = true
+order_by = "order-then-title"
+
+[links]
+out_of_scope = "leave"
+external = "ignore"
+anchors = "fail"
+
+[markup]
+html = "sanitize"
+mdx_files = "trusted"
+
+[audience]
+required = true

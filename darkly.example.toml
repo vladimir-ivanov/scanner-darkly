@@ -1,0 +1,45 @@
+[site]
+title = "Project Docs"
+base = "/"
+
+[viewer]
+target = "rspress"
+
+[viewer.rspress]
+nav_form = "files"
+port = 3000
+
+[[sources]]
+name = "project"
+path = "."
+mount = "/"
+include = ["**/*.md", "**/*.mdx"]
+exclude = [
+  "**/.git/**",
+  "**/.darkly/**",
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/target/**",
+  "**/tests/**",
+  "**/benches/**",
+  "**/vendor/**",
+  "**/CHANGELOG*.md",
+]
+
+[nav]
+max_depth = 4
+transparent = ["src", "lib"]
+collapse_chains = false
+order_by = "order-then-title"
+
+[links]
+out_of_scope = "rewrite-to-remote"
+external = "ignore"
+anchors = "fail"
+
+[markup]
+html = "sanitize"
+mdx_files = "trusted"
+
+[audience]
+required = true

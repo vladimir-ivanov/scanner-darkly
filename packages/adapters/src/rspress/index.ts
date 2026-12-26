@@ -1,0 +1,446 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join, posix, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import { loadFrontMatter } from "@rspress/shared/node-utils";
+import type { ScannedDocument } from "@darkly/core";
+
+export interface RspressPage extends ScannedDocument {
+  sourceName: string;
+  mount: string;
+  title: string;
+}
+
+export interface RspressSite {
+  title: string;
+  base: string;
+  maxDepth: number;
+  transparentDirs?: string[];
+  collapseChains?: boolean;
+  validateLinks?: boolean;
+  port: number;
+  pages: RspressPage[];
+}
+
+export interface SidebarItem {
+  text: string;
+  link?: string;
+  items?: SidebarItem[];
+}
+
+interface SidebarNode {
+  name: string;
+  sourceRoot?: boolean;
+  transparent?: boolean;
+  indexPage?: RspressPage;
+  pages: RspressPage[];
+  children: Map<string, SidebarNode>;
+}
+
+interface Manifest {
+  files: string[];
+}
+
+const require = createRequire(import.meta.url);
+const rspressPackagePath = require.resolve("@rspress/core/package.json");
+const rspressBin = resolve(dirname(rspressPackagePath), "bin/rspress.js");
+
+function safeRelativePath(path: string): string {
+  const normalized = path.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  if (normalized.split("/").some((segment) => segment === ".." || segment === ".")) {
+    throw new Error(`Unsafe staged path: ${path}`);
+  }
+  return normalized;
+}
+
+function stagedPath(page: RspressPage): string {
+  const mount = safeRelativePath(page.mount);
+  const sourcePath = safeRelativePath(page.relPath);
+  const targetPath = sourcePath.replace(/(^|\/)README(?=\.mdx?$)/i, "$1index");
+  return [mount, targetPath].filter(Boolean).join("/");
+}
+
+function rewriteLinksOutsideInlineCode(line: string, page: RspressPage): string {
+  const fragments = line.split(/(`+[^`]*`+)/g);
+  return fragments
+    .map((fragment, index) =>
+      index % 2 === 0
+        ? fragment.replace(
+            /(!?\[[^\]]*\]\()([^)]+)(\))/g,
+            (match, prefix: string, destination: string, suffix: string) => {
+              const [target, ...fragmentParts] = destination.split("#");
+              if (
+                !target ||
+                target.startsWith("/") ||
+                /^[a-z][a-z\d+.-]*:/i.test(target) ||
+                target.startsWith("//")
+              ) {
+                return match;
+              }
+              if (!/\/README\.mdx?$/i.test(target) && !/^README\.mdx?$/i.test(target)) return match;
+
+              const rewrittenTarget = target.replace(/README(?=\.mdx?$)/i, "index");
+              const resolvedTarget = posix.normalize(
+                posix.join(posix.dirname(page.relPath), rewrittenTarget),
+              );
+              if (resolvedTarget === ".." || resolvedTarget.startsWith("../")) return match;
+
+              const route = [safeRelativePath(page.mount), resolvedTarget]
+                .filter(Boolean)
+                .join("/");
+              const link = `/${route}`.replace(/\/index\.mdx?$/i, "/");
+              return `${prefix}${link}${fragmentParts.length > 0 ? `#${fragmentParts.join("#")}` : ""}${suffix}`;
+            },
+          )
+        : fragment,
+    )
+    .join("");
+}
+
+function rewriteReadmeLinks(content: string, page: RspressPage): string {
+  const lines = content.split(/(\r?\n)/);
+  let inFence = false;
+
+  return lines
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      return rewriteLinksOutsideInlineCode(line, page);
+    })
+    .join("");
+}
+
+function normalizeScalarFrontmatter(content: string, filePath: string): string {
+  const parsedFrontmatter: unknown = loadFrontMatter(
+    content,
+    filePath,
+    dirname(filePath),
+  ).frontmatter;
+  if (typeof parsedFrontmatter !== "string") return content;
+
+  const block = content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
+  if (!block) return content;
+
+  const newline = block[0].includes("\r\n") ? "\r\n" : "\n";
+  const normalized = `---${newline}title: ${JSON.stringify(parsedFrontmatter)}${newline}---${newline}`;
+  return content.replace(block[0], normalized);
+}
+
+function normalizeCodeFenceLanguages(content: string): string {
+  return content.replace(
+    /^(\s*(?:`{3,}|~{3,}))([a-z\d_+-]+),(?:ignore|no_run|should_panic|compile_fail|edition\d{4})(?=\s|$)/gim,
+    "$1$2",
+  );
+}
+
+export function inferPageTitle(content: string, filePath: string): string {
+  const frontmatterTitle = content.match(/^---\s*\r?\n[\s\S]*?^title:\s*["']?(.+?)["']?\s*$/m)?.[1];
+  if (frontmatterTitle) return frontmatterTitle;
+
+  const heading = content.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1];
+  if (heading) return heading;
+
+  const filename = filePath.split("/").at(-1) ?? "Overview";
+  return filename.replace(/\.mdx?$/i, "").replaceAll("-", " ");
+}
+
+function pageRoute(page: RspressPage): string {
+  const route = stagedPath(page)
+    .replace(/\.mdx?$/i, "")
+    .replace(/\/index$/i, "");
+  return route && route !== "index" ? `/${route}/` : "/";
+}
+
+function pageItem(page: RspressPage, suffix?: string): SidebarItem {
+  return {
+    text: suffix ? `${page.title} (${suffix})` : page.title,
+    link: pageRoute(page),
+  };
+}
+
+function createSidebarTree(pages: RspressPage[]): SidebarNode {
+  const root: SidebarNode = { name: "", pages: [], children: new Map() };
+  for (const page of pages) {
+    const mount = safeRelativePath(page.mount);
+    let node = root;
+    if (mount) {
+      const sourceKey = `@source:${page.sourceName}:${mount}`;
+      let sourceRoot = root.children.get(sourceKey);
+      if (!sourceRoot) {
+        sourceRoot = { name: page.sourceName, sourceRoot: true, pages: [], children: new Map() };
+        root.children.set(sourceKey, sourceRoot);
+      }
+      node = sourceRoot;
+    }
+
+    const parts = safeRelativePath(page.relPath).split("/");
+    const filename = parts.pop();
+    if (!filename) continue;
+
+    for (const part of parts) {
+      let child = node.children.get(part);
+      if (!child) {
+        child = { name: part, pages: [], children: new Map() };
+        node.children.set(part, child);
+      }
+      node = child;
+    }
+
+    if (/^(?:index|README)\.mdx?$/i.test(filename)) node.indexPage = page;
+    else node.pages.push(page);
+  }
+  return root;
+}
+
+function collectFlattenedPages(node: SidebarNode, breadcrumbs: string[] = []): SidebarItem[] {
+  const items = node.pages.map((page) => pageItem(page, breadcrumbs.join(" / ") || undefined));
+  for (const child of node.children.values()) {
+    const childBreadcrumbs = [...breadcrumbs, child.name];
+    if (child.indexPage) {
+      items.push(pageItem(child.indexPage, childBreadcrumbs.join(" / ")));
+    }
+    items.push(...collectFlattenedPages(child, childBreadcrumbs));
+  }
+  return items;
+}
+
+function mergeSidebarNodes(target: SidebarNode, source: SidebarNode): void {
+  if (source.indexPage) {
+    if (target.indexPage) target.pages.push(source.indexPage);
+    else target.indexPage = source.indexPage;
+  }
+  target.pages.push(...source.pages);
+  for (const [name, child] of source.children) {
+    const existing = target.children.get(name);
+    if (existing) mergeSidebarNodes(existing, child);
+    else target.children.set(name, child);
+  }
+}
+
+function normalizeSidebarTree(
+  node: SidebarNode,
+  transparentDirs: Set<string>,
+  collapseChains: boolean,
+): void {
+  for (const child of node.children.values()) {
+    normalizeSidebarTree(child, transparentDirs, collapseChains);
+  }
+
+  for (const [key, child] of Array.from(node.children.entries())) {
+    if (!transparentDirs.has(child.name)) continue;
+    node.children.delete(key);
+    if (child.indexPage) {
+      child.name = child.indexPage.title;
+      child.transparent = true;
+      node.children.set(`@transparent:${key}`, child);
+      continue;
+    }
+    node.pages.push(...child.pages);
+    for (const [name, grandchild] of child.children) {
+      const existing = node.children.get(name);
+      if (existing) mergeSidebarNodes(existing, grandchild);
+      else node.children.set(name, grandchild);
+    }
+  }
+
+  if (
+    collapseChains &&
+    !node.sourceRoot &&
+    !transparentDirs.has(node.name) &&
+    !node.indexPage &&
+    node.children.size === 1
+  ) {
+    const child = node.children.values().next().value;
+    if (child) {
+      node.name = `${node.name} / ${child.name}`;
+      if (child.indexPage) node.indexPage = child.indexPage;
+      node.pages.push(...child.pages);
+      node.children = child.children;
+    }
+  }
+}
+
+function renderSidebarNode(node: SidebarNode, depth: number, maxDepth: number): SidebarItem {
+  const items = node.pages.map((page) => pageItem(page));
+
+  if (depth >= maxDepth) {
+    for (const child of node.children.values()) {
+      if (child.transparent) {
+        items.push(renderSidebarNode(child, depth, maxDepth));
+        continue;
+      }
+      if (child.indexPage) {
+        items.push(pageItem(child.indexPage, child.name));
+      }
+      items.push(...collectFlattenedPages(child, [child.name]));
+    }
+  } else {
+    for (const child of node.children.values()) {
+      items.push(renderSidebarNode(child, depth + (child.transparent ? 0 : 1), maxDepth));
+    }
+  }
+
+  const title = node.indexPage?.title ?? node.name.replaceAll("-", " ");
+  if (items.length === 0 && node.indexPage) {
+    return pageItem({ ...node.indexPage, title });
+  }
+  if (items.length === 0) return { text: title };
+
+  return {
+    text: title,
+    ...(node.indexPage ? { link: pageRoute(node.indexPage) } : {}),
+    items,
+  };
+}
+
+export function buildRspressSidebar(
+  pages: RspressPage[],
+  maxDepth: number,
+  options: { transparentDirs?: string[]; collapseChains?: boolean } = {},
+): SidebarItem[] {
+  const root = createSidebarTree(pages);
+  normalizeSidebarTree(
+    root,
+    new Set(options.transparentDirs ?? []),
+    options.collapseChains ?? false,
+  );
+  const items: SidebarItem[] = [];
+  items.push(...root.pages.map((page) => pageItem(page)));
+  for (const child of root.children.values()) {
+    items.push(renderSidebarNode(child, child.sourceRoot ? 0 : 1, maxDepth));
+  }
+  return items;
+}
+
+function rspressConfig(site: RspressSite): string {
+  const sidebar = buildRspressSidebar(site.pages, site.maxDepth, {
+    ...(site.transparentDirs ? { transparentDirs: site.transparentDirs } : {}),
+    ...(site.collapseChains !== undefined ? { collapseChains: site.collapseChains } : {}),
+  });
+  const config = {
+    root: "docs",
+    title: site.title,
+    base: site.base,
+    themeConfig: {
+      sidebar: {
+        "/": [{ text: site.title, items: sidebar }],
+      },
+    },
+    ...(site.validateLinks === false
+      ? {
+          markdown: {
+            link: { checkDeadLinks: false, checkAnchors: false },
+            image: { checkDeadImages: false },
+          },
+        }
+      : {}),
+  };
+  return `import { defineConfig } from "@rspress/core";\n\nexport default defineConfig(${JSON.stringify(config, null, 2)});\n`;
+}
+
+async function readManifest(siteDir: string): Promise<Manifest> {
+  try {
+    return JSON.parse(await readFile(join(siteDir, ".darkly-manifest.json"), "utf8")) as Manifest;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return { files: [] };
+    throw error;
+  }
+}
+
+async function writeIfChanged(path: string, content: string): Promise<void> {
+  try {
+    if ((await readFile(path, "utf8")) === content) return;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content, "utf8");
+}
+
+export async function stageRspress(siteDir: string, site: RspressSite): Promise<void> {
+  await mkdir(siteDir, { recursive: true });
+  const previous = await readManifest(siteDir);
+  const expectedFiles = new Set([
+    "DO_NOT_EDIT.md",
+    "rspress.config.mjs",
+    ".darkly-manifest.json",
+    ...site.pages.map((page) => `docs/${stagedPath(page)}`),
+    "docs/index.md",
+  ]);
+  const staleFiles = previous.files.filter((file) => !expectedFiles.has(file));
+
+  for (const file of staleFiles) {
+    const safePath = safeRelativePath(file);
+    if (safePath) await rm(join(siteDir, safePath), { force: true });
+  }
+
+  for (const page of site.pages) {
+    const relativePath = `docs/${stagedPath(page)}`;
+    const destination = join(siteDir, relativePath);
+    const content = normalizeCodeFenceLanguages(
+      normalizeScalarFrontmatter(page.content, destination),
+    );
+    await writeIfChanged(destination, rewriteReadmeLinks(content, page));
+  }
+
+  await mkdir(join(siteDir, "docs"), { recursive: true });
+  if (!site.pages.some((page) => stagedPath(page) === "index.md")) {
+    const landingPage = `# ${site.title}\n\n${site.pages
+      .map(
+        (page) =>
+          `- [${page.title}](${stagedPath(page)
+            .replace(/\.mdx?$/i, "")
+            .replace(/\/index$/i, "")})`,
+      )
+      .join("\n")}\n`;
+    await writeIfChanged(join(siteDir, "docs/index.md"), landingPage);
+  }
+  await writeIfChanged(join(siteDir, "rspress.config.mjs"), rspressConfig(site));
+  await writeIfChanged(
+    join(siteDir, "DO_NOT_EDIT.md"),
+    "This folder is generated by Darkly. Edit the source documentation instead.\n",
+  );
+  await writeIfChanged(
+    join(siteDir, ".darkly-manifest.json"),
+    `${JSON.stringify({ files: [...expectedFiles].sort() }, null, 2)}\n`,
+  );
+}
+
+export function runRspress(
+  siteDir: string,
+  command: "dev" | "build",
+  port?: number,
+): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const args = [rspressBin, command];
+    if (command === "dev" && port !== undefined) args.push("--port", String(port));
+    const child = spawn(process.execPath, args, {
+      cwd: siteDir,
+      stdio: "inherit",
+    });
+    const forwardSignal = (signal: NodeJS.Signals) => {
+      child.kill(signal);
+    };
+    process.once("SIGINT", forwardSignal);
+    process.once("SIGTERM", forwardSignal);
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      process.off("SIGINT", forwardSignal);
+      process.off("SIGTERM", forwardSignal);
+      if (code === 0) {
+        resolvePromise();
+      } else if (signal === "SIGINT" || signal === "SIGTERM") {
+        resolvePromise();
+      } else {
+        reject(
+          new Error(
+            `Rspress ${command} exited ${signal ? `from signal ${signal}` : `with code ${code}`}.`,
+          ),
+        );
+      }
+    });
+  });
+}

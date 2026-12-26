@@ -1,0 +1,141 @@
+---
+title: Scanner Darkly
+audience: consume
+---
+
+<div
+  style={{
+    background: "linear-gradient(135deg, #101828 0%, #182c4d 58%, #155e75 100%)",
+    borderRadius: "24px",
+    color: "white",
+    margin: "24px 0 40px",
+    overflow: "hidden",
+    padding: "clamp(32px, 7vw, 72px)",
+  }}
+>
+  <div
+    style={{
+      color: "#67e8f9",
+      fontSize: "13px",
+      fontWeight: 700,
+      letterSpacing: "0.14em",
+      textTransform: "uppercase",
+    }}
+  >
+    Documentation, brought into focus
+  </div>
+  <h1
+    style={{
+      color: "white",
+      fontSize: "clamp(40px, 7vw, 68px)",
+      letterSpacing: "-0.045em",
+      lineHeight: 1.05,
+      margin: "18px 0",
+    }}
+  >
+    Your docs. One clear view.
+  </h1>
+  <p style={{ color: "#d0d5dd", fontSize: "18px", lineHeight: 1.7, margin: 0, maxWidth: "680px" }}>
+    Scanner Darkly turns Markdown in your repository into a navigable docs site—without moving the
+    files or changing how your team writes.
+  </p>
+  <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginTop: "28px" }}>
+    <a
+      href="../packages/cli/"
+      style={{
+        background: "#67e8f9",
+        borderRadius: "10px",
+        color: "#101828",
+        fontWeight: 700,
+        padding: "12px 18px",
+        textDecoration: "none",
+      }}
+    >
+      Get started →
+    </a>
+    <a
+      href="architecture.mdx"
+      style={{
+        border: "1px solid #667085",
+        borderRadius: "10px",
+        color: "white",
+        fontWeight: 600,
+        padding: "11px 18px",
+        textDecoration: "none",
+      }}
+    >
+      Explore the architecture
+    </a>
+  </div>
+</div>
+
+## A focused workflow
+
+<div
+  style={{
+    display: "grid",
+    gap: "16px",
+    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+    margin: "24px 0 40px",
+  }}
+>
+  <div
+    style={{ border: "1px solid var(--rp-c-divider-light)", borderRadius: "16px", padding: "22px" }}
+  >
+    <div style={{ color: "#0891b2", fontSize: "13px", fontWeight: 700, letterSpacing: "0.1em" }}>
+      01 · SCAN
+    </div>
+    <h3 style={{ marginBottom: "8px" }}>Start where docs live</h3>
+    <p style={{ margin: 0 }}>
+      Discover Markdown from a local folder or a Git repository, with predictable exclusions and
+      safe path handling.
+    </p>
+  </div>
+  <div
+    style={{ border: "1px solid var(--rp-c-divider-light)", borderRadius: "16px", padding: "22px" }}
+  >
+    <div style={{ color: "#0891b2", fontSize: "13px", fontWeight: 700, letterSpacing: "0.1em" }}>
+      02 · VALIDATE
+    </div>
+    <h3 style={{ marginBottom: "8px" }}>Catch broken paths</h3>
+    <p style={{ margin: 0 }}>
+      Check document links and anchors before your site is built, with findings tied back to their
+      source.
+    </p>
+  </div>
+  <div
+    style={{ border: "1px solid var(--rp-c-divider-light)", borderRadius: "16px", padding: "22px" }}
+  >
+    <div style={{ color: "#0891b2", fontSize: "13px", fontWeight: 700, letterSpacing: "0.1em" }}>
+      03 · STAGE
+    </div>
+    <h3 style={{ marginBottom: "8px" }}>Keep output derived</h3>
+    <p style={{ margin: 0 }}>
+      Generate a clean viewer project in the Darkly cache. Your source files stay in place and
+      remain yours to edit.
+    </p>
+  </div>
+</div>
+
+## See it in action
+
+From the repository root, start the local documentation site:
+
+```sh
+npm run serve
+```
+
+Or build docs from a Git source:
+
+```sh
+npm run darkly -- build --source https://github.com/biomejs/biome --ref main
+```
+
+The site updates as local Markdown changes. Git sources are cached, and generated files stay under `.darkly/`.
+
+## Find your way around
+
+- [Command-line guide](../packages/cli/)
+- [Workspace packages](../packages/)
+- [Architecture and design diagram](architecture.mdx)
+- [Contributing guide](contributing/)

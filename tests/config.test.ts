@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { parseConfig } from "../packages/core/src/config/load.js";
+
+describe("darkly config", () => {
+  it("loads defaults for an empty config", () => {
+    const config = parseConfig("", "/repo/darkly.toml");
+
+    expect(config.site.title).toBe("Engineering Docs");
+    expect(config.viewer.target).toBe("rspress");
+    expect(config.nav.max_depth).toBe(4);
+    expect(config.nav.transparent).toEqual([]);
+    expect(config.nav.collapse_chains).toBe(false);
+    expect(config.viewer.rspress.port).toBe(3000);
+    expect(config.audience.tabs.map(({ id }) => id)).toEqual([
+      "consume",
+      "contribute",
+      "guideline",
+    ]);
+  });
+
+  it("excludes test fixtures and changelogs from source defaults", () => {
+    const config = parseConfig(
+      '[[sources]]\nname = "docs"\npath = "../docs"\n',
+      "/repo/darkly.toml",
+    );
+
+    expect(config.sources[0]?.exclude).toContain("**/tests/**");
+    expect(config.sources[0]?.exclude).toContain("**/benches/**");
+    expect(config.sources[0]?.exclude).toContain("**/CHANGELOG*.md");
+  });
+
+  it("accepts a source with exactly one location", () => {
+    const config = parseConfig(
+      '[[sources]]\nname = "docs"\npath = "../docs"\n',
+      "/repo/darkly.toml",
+    );
+
+    expect(config.sources[0]?.path).toBe("../docs");
+  });
+
+  it("accepts Git sources with a selected ref and repository subdirectory", () => {
+    const config = parseConfig(
+      '[[sources]]\nname = "biome"\nurl = "https://github.com/biomejs/biome"\nref = "main"\nsubdir = "crates"\n',
+      "/repo/darkly.toml",
+    );
+
+    expect(config.sources[0]).toMatchObject({
+      name: "biome",
+      url: "https://github.com/biomejs/biome",
+      ref: "main",
+      subdir: "crates",
+    });
+  });
+
+  it("accepts transparent directories and chain collapsing navigation options", () => {
+    const config = parseConfig(
+      '[nav]\nmax_depth = 3\ntransparent = ["src", "lib"]\ncollapse_chains = true\n',
+      "/repo/darkly.toml",
+    );
+
+    expect(config.nav.transparent).toEqual(["src", "lib"]);
+    expect(config.nav.collapse_chains).toBe(true);
+  });
+
+  it("reports the file and invalid key for a bad config value", () => {
+    expect(() => parseConfig("[nav]\nmax_depth = 9\n", "/repo/darkly.toml")).toThrow(
+      '/repo/darkly.toml: invalid configuration ("nav.max_depth"',
+    );
+  });
+
+  it("rejects AI configuration rather than enabling unsupported behavior", () => {
+    expect(() => parseConfig("[ai]\nenabled = true\n", "/repo/darkly.toml")).toThrow(
+      '/repo/darkly.toml: invalid configuration ("ai"',
+    );
+  });
+});

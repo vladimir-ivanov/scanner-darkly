@@ -1,0 +1,85 @@
+---
+title: Architecture
+audience: consume
+---
+
+# Architecture
+
+Darkly has a viewer-neutral core and keeps side effects at the CLI and adapter
+boundaries.
+
+export function ArchitectureDiagram() {
+  return (
+    <svg
+      role="img"
+      aria-label="Scanner Darkly architecture: local sources flow into the CLI and core, then through the Rspress adapter to the staged site."
+      viewBox="0 0 960 360"
+      style={{ maxWidth: "100%", height: "auto" }}
+    >
+      <defs>
+        <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L9,3 z" fill="#64748b" />
+        </marker>
+      </defs>
+      <g fill="#eff6ff" stroke="#2563eb" strokeWidth="2">
+        <rect x="30" y="130" width="170" height="90" rx="12" />
+        <rect x="280" y="130" width="170" height="90" rx="12" />
+        <rect x="530" y="130" width="170" height="90" rx="12" />
+        <rect x="760" y="130" width="170" height="90" rx="12" />
+      </g>
+      <g stroke="#64748b" strokeWidth="3" markerEnd="url(#arrow)">
+        <line x1="200" y1="175" x2="270" y2="175" />
+        <line x1="450" y1="175" x2="520" y2="175" />
+        <line x1="700" y1="175" x2="750" y2="175" />
+      </g>
+      <g fill="#0f172a" fontFamily="system-ui, sans-serif" textAnchor="middle">
+        <text x="115" y="166" fontSize="18" fontWeight="700">
+          Local sources
+        </text>
+        <text x="115" y="192" fontSize="13">
+          Markdown + assets
+        </text>
+        <text x="365" y="166" fontSize="18" fontWeight="700">
+          CLI
+        </text>
+        <text x="365" y="192" fontSize="13">
+          scan + watch
+        </text>
+        <text x="615" y="166" fontSize="18" fontWeight="700">
+          Core model
+        </text>
+        <text x="615" y="192" fontSize="13">
+          routes + pages
+        </text>
+        <text x="845" y="166" fontSize="18" fontWeight="700">
+          Rspress
+        </text>
+        <text x="845" y="192" fontSize="13">
+          staged site
+        </text>
+      </g>
+      <text
+        x="480"
+        y="290"
+        fill="#475569"
+        fontFamily="system-ui, sans-serif"
+        fontSize="14"
+        textAnchor="middle"
+      >
+        Source files stay in place; generated viewer files live in .darkly/site/rspress.
+      </text>
+    </svg>
+  );
+}
+
+<ArchitectureDiagram />
+
+## Boundaries
+
+The core handles plain data and deterministic discovery. The CLI owns local
+source watching, while the adapter owns Rspress staging and process startup.
+The [workspace package guide](../packages/README.md) explains the package
+responsibilities.
+
+The diagram is an MDX-rendered React component with inline SVG; it does not use
+Mermaid.

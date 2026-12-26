@@ -1,0 +1,24 @@
+{
+  "name": "@darkly/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@darkly/adapters": "0.1.0",
+    "@darkly/core": "0.1.0",
+    "chokidar": "4.0.3",
+    "commander": "15.1.0",
+    "picomatch": "4.0.7"
+  },
+  "devDependencies": {
+    "@types/picomatch": "4.0.3"
+  }
+}

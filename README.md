@@ -1,0 +1,127 @@
+# Scanner Darkly
+
+Scanner Darkly turns Markdown documentation in local or Git sources into a
+navigable docs site. The initial scaffold uses an npm workspace with three
+packages:
+
+- `@darkly/core` for viewer-neutral configuration and scanning logic
+- `@darkly/adapters` for viewer integrations
+- `@darkly/cli` for the `darkly` command
+
+The project targets Node.js 22.12 or newer. Install dependencies with
+`npm install`, then run `npm run darkly -- --help`.
+
+The default `darkly.toml` scans this repository's own Markdown, so the docs
+site is also the first real example of Scanner Darkly. GitHub repositories can
+be scanned using a `[[sources]]` `url`, or directly for a one-off build.
+
+Validate a configuration file with:
+
+```sh
+npm run darkly -- config check darkly.toml
+```
+
+Start the self-hosted documentation site:
+
+```sh
+npm run serve
+```
+
+The site runs at `http://localhost:3000` and watches the repository's Markdown
+sources for changes.
+
+Darkly stages Markdown before starting Rspress. Editing, adding, or removing
+source Markdown updates the staged site while its server is running. Build it
+with `npm run build`.
+
+To build documentation directly from Biome's GitHub repository:
+
+```sh
+npm run darkly -- build --source https://github.com/biomejs/biome --ref main
+```
+
+Use `serve` instead of `build` to browse the generated documentation locally.
+`--ref` accepts a branch, tag, or commit; `--subdir` selects a directory within
+the repository. Git sources skip link, anchor, and image validation by default because
+repository-wide Markdown often includes fixtures; add `--validate-links` to
+enable those checks. Default source exclusions omit `tests`, `benches`, and
+changelog files. Git checkouts are cached under the configured `cache_dir`.
+
+### Hide short README pages
+
+Use `--min-readme-words <count>` with `build` or `serve` to omit README pages
+whose prose contains fewer than the given number of words. The check applies
+only to `README.md` and `README.mdx` files (case-insensitive); regular Markdown
+pages are unaffected. Frontmatter, fenced and inline code, HTML tags, and link
+URLs do not count. The default is `0`, which keeps every README. When a short
+README is omitted, its child pages remain available and are promoted in the
+navigation.
+
+For example, Biome's
+`crates/biome_yaml_syntax/README.md` contains only a brief crate description:
+
+> SyntaxKind and common rowan definitions for biome_yaml_parser. Follow the documentation.
+
+Build the Biome docs while omitting README pages with fewer than 20 prose words:
+
+```sh
+npm run darkly -- build --source https://github.com/biomejs/biome --ref main --min-readme-words 20
+```
+
+Then start the site with the same threshold to browse the filtered navigation:
+
+```sh
+npm run darkly -- serve --source https://github.com/biomejs/biome --ref main --min-readme-words 20
+```
+
+The option is applied each time you build or serve, so pass it to both commands
+when you want the same result.
+
+Config-based sources use `url`, `ref`, and `subdir`, for example:
+
+```toml
+[[sources]]
+name = "biome"
+url = "https://github.com/biomejs/biome"
+ref = "main"
+subdir = "."
+mount = "/"
+```
+
+Git sources require the `git` executable. Audience tabs are not implemented
+yet.
+
+The self-hosted site includes package READMEs at several levels, a
+contribution guide, and an MDX architecture page rendered with an inline React
+SVG component (not Mermaid).
+
+Navigation depth is configurable with `nav.max_depth`. Set
+`nav.transparent = ["src", "lib"]` to elide those directory levels while
+keeping their URLs unchanged; a transparent directory's README is shown under
+its own title as a navigation group, with sibling pages beneath it. Even a
+single sibling file remains nested under that group. Collapsed directory
+chains use the README title when present and do not add directory-name
+prefixes.
+`nav.collapse_chains = true` folds single-child directories without a README
+into one navigation group. The repository config uses a depth limit of three
+and enables both options.
+
+Copy `darkly.example.toml` to a new config and adjust the local source path to
+use a different repository. AI functionality and AI configuration are
+intentionally excluded.
+
+Run the scaffold checks with `npm run typecheck`, `npm run lint`, `npm test`,
+and `npm run check:boundaries`. The npm workspace uses Turborepo to coordinate
+package tasks, Oxlint for linting, and Oxfmt for formatting (`npm run format`
+applies formatting; `npm run format:check` verifies it).
+
+### Package releases
+
+The three workspace packages use Changesets as one fixed version group. Add a
+release note with `npm run changeset`, then apply accumulated version bumps
+with `npm run version-packages`. Publishing remains a deliberate manual step;
+the packages are currently private.
+
+Lefthook installs language-agnostic Git hooks during dependency installation.
+Pre-commit formats and lints staged files, and pre-push runs typecheck, lint,
+tests, and the package-boundary check.
