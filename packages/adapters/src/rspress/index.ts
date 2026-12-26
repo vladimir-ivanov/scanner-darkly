@@ -463,13 +463,13 @@ export interface RspressRunOptions {
 
 export function runRspress(
   siteDir: string,
-  command: "dev" | "build",
+  command: "dev" | "build" | "preview",
   options: RspressRunOptions = {},
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     const args = [rspressBin, command];
-    const port = options.port ?? 3000;
-    if (command === "dev") args.push("--port", String(port));
+    const port = options.port ?? (command === "preview" ? 4173 : 3000);
+    if (command !== "build") args.push("--port", String(port));
     const showOutput = options.verbose === true;
     const child = spawn(process.execPath, args, {
       cwd: siteDir,
@@ -519,7 +519,7 @@ export function runRspress(
       pendingOutput = lines.pop() ?? "";
       for (const line of lines) {
         const localUrl = line.replace(ansiColorCodes, "").match(/\bLocal:\s+(https?:\/\/\S+)/)?.[1];
-        if (command === "dev" && localUrl) probeServer(localUrl);
+        if (command !== "build" && localUrl) probeServer(localUrl);
         if (!showOutput && /\b(error|failed|fatal|exception)\b/i.test(line)) {
           process.stdout.write(`${line}\n`);
         }

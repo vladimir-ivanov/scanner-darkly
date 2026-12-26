@@ -54,10 +54,10 @@ npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --so
 ```
 
 `build` generates a static site (HTML pages and their assets) and prints its
-output directory; it does not start a server. Add `--verbose` to include Rspress
-build logs. When run interactively with `--source`, it also opens the generated
-index page in your browser; use `--no-open` to skip that. Use `serve` when you
-want a live local preview, including for a Git source.
+output directory. Add `--verbose` to include Rspress build logs. When run
+interactively with `--source`, it starts Rspress's production preview for those
+static files and opens the site in your browser; use `--no-open` to skip the
+preview. Use `serve` for the live development server, including for a Git source.
 
 This installs the repository's root `darkly` binary and builds its bundled
 entry point during package preparation. Use a version tag instead of `main`

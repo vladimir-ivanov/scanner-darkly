@@ -1,13 +1,19 @@
 import { execFile as execFileCallback, spawn, type ChildProcess } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
 const execFile = promisify(execFileCallback);
 const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
+const require = createRequire(import.meta.url);
+const rspressBin = resolve(
+  dirname(require.resolve("@rspress/core/package.json")),
+  "bin/rspress.js",
+);
 const wordmark = "S C A N N E R  D A R K L Y";
 
 async function availablePort(): Promise<number> {
@@ -37,6 +43,21 @@ function launchServe(configPath: string, port: number, verbose: boolean) {
   ];
   const child = spawn(process.execPath, args, {
     cwd: process.cwd(),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const output = { stdout: "", stderr: "" };
+  child.stdout?.on("data", (chunk: Buffer) => {
+    output.stdout += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    output.stderr += chunk.toString();
+  });
+  return { child, output };
+}
+
+function launchPreview(siteDir: string, port: number) {
+  const child = spawn(process.execPath, [rspressBin, "preview", "--port", String(port)], {
+    cwd: siteDir,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const output = { stdout: "", stderr: "" };
@@ -197,6 +218,30 @@ exclude = []
       expect(quietBuild.stdout).toContain(outputDir);
       expect(quietBuild.stdout).not.toContain("Rspress v");
       await expect(stat(join(outputDir, "index.html"))).resolves.toBeDefined();
+
+      const previewPort = await availablePort();
+      const preview = launchPreview(join(root, ".darkly", "site", "rspress"), previewPort);
+      try {
+        await waitForOutput(
+          preview.child,
+          () => preview.output.stdout,
+          `http://localhost:${previewPort}`,
+        );
+        const previewUrl = `http://localhost:${previewPort}/`;
+        const pageResponse = await fetch(previewUrl);
+        const page = await pageResponse.text();
+        expect(pageResponse.ok).toBe(true);
+        const stylesheetPath = page.match(/<link href="([^"]+\.css)" rel="stylesheet">/)?.[1];
+        if (!stylesheetPath) throw new Error("The static page does not reference a stylesheet.");
+        const stylesheetResponse = await fetch(new URL(stylesheetPath, previewUrl));
+        expect(stylesheetResponse.ok).toBe(true);
+        const staticStylesheet = await stylesheetResponse.text();
+        expect(staticStylesheet).toContain("#087e8b");
+        expect(staticStylesheet).toContain("#121b35");
+        expect(staticStylesheet).toContain("#66f0df");
+      } finally {
+        await stopServe(preview.child);
+      }
 
       const verboseBuild = await execFile(process.execPath, [...buildArgs, "--verbose"], {
         cwd: process.cwd(),

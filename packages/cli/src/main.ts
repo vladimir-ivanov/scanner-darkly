@@ -511,14 +511,23 @@ program
           console.log(chalk.dim("Documentation build complete."));
           console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(outputDir)}\n`);
           if (sourceOverride && open !== false && process.stdout.isTTY) {
-            try {
-              await openInBrowser(resolve(outputDir, "index.html"));
-              console.log(chalk.dim("Opened the index page in your browser."));
-            } catch (error) {
-              console.error(
-                `Could not open the index page in a browser: ${error instanceof Error ? error.message : String(error)}`,
-              );
-            }
+            await runRspress(siteDir, "preview", {
+              onReady: (localUrl) => {
+                const basePath = config.site.base.endsWith("/")
+                  ? config.site.base
+                  : `${config.site.base}/`;
+                const previewUrl = new URL(basePath, localUrl).toString();
+                console.log(chalk.dim("Static preview"));
+                console.log(
+                  `\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(previewUrl)}\n`,
+                );
+                void openInBrowser(previewUrl).catch((error: unknown) => {
+                  console.error(
+                    `Could not open the static preview in a browser: ${error instanceof Error ? error.message : String(error)}`,
+                  );
+                });
+              },
+            });
           }
         }
         if (program.opts().timings) {

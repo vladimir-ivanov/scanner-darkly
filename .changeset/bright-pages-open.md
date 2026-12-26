@@ -1,5 +1,6 @@
 ---
+"@darkly/adapters": patch
 "@darkly/cli": patch
 ---
 
-Open the generated static site in the default browser after an interactive Git-source build.
+Preview interactive Git-source builds over HTTP so their static assets load correctly in the browser.
