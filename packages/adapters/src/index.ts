@@ -2,6 +2,7 @@ export {
   buildRspressSidebar,
   inferPageTitle,
   runRspress,
+  scannerDarklyWordmark,
   stageRspress,
   type RspressPage,
   type RspressRunOptions,

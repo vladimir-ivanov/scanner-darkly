@@ -29,27 +29,51 @@ export const darklyThemeCss = String.raw`
 }
 
 .dark {
-  --rp-c-brand: #5de0dc;
-  --rp-c-brand-light: #8af0eb;
-  --rp-c-brand-lighter: #163b43;
-  --rp-c-brand-dark: #35c2c3;
-  --rp-c-brand-darker: #26a5aa;
-  --rp-c-brand-tint: rgba(93, 224, 220, 0.13);
-  --rp-c-bg: #0b111b;
-  --rp-c-bg-soft: #111a27;
-  --rp-c-bg-mute: #182333;
-  --rp-c-bg-alt: #0e1622;
-  --rp-c-divider-light: rgba(184, 207, 224, 0.11);
-  --rp-c-text-0: #f4f7fb;
-  --rp-c-text-1: #e4ebf3;
-  --rp-c-text-2: #a6b5c6;
-  --rp-home-hero-secondary-color: #a99cff;
-  --rp-home-hero-title-bg: linear-gradient(115deg, #5de0dc 8%, #a99cff 92%);
+  --rp-c-brand: #66f0df;
+  --rp-c-brand-light: #a1fff2;
+  --rp-c-brand-lighter: #204c59;
+  --rp-c-brand-dark: #47d8d7;
+  --rp-c-brand-darker: #32b8c0;
+  --rp-c-brand-tint: rgba(102, 240, 223, 0.14);
+  --rp-c-bg: #121b35;
+  --rp-c-bg-soft: #192541;
+  --rp-c-bg-mute: #243354;
+  --rp-c-bg-alt: #151f3a;
+  --rp-c-divider-light: rgba(164, 186, 255, 0.16);
+  --rp-c-text-0: #f7f7ff;
+  --rp-c-text-1: #e8edff;
+  --rp-c-text-2: #b2bfdc;
+  --rp-home-hero-secondary-color: #c09bff;
+  --rp-home-hero-title-bg: linear-gradient(112deg, #66f0df 4%, #8b8dff 58%, #ff78bd 100%);
   --rp-home-background-bg:
-    radial-gradient(42% 38% at 90% 4%, rgba(41, 151, 157, 0.2), transparent 74%),
-    radial-gradient(38% 36% at 8% 16%, rgba(108, 99, 255, 0.16), transparent 72%),
-    linear-gradient(180deg, #0b111b 0%, #0d1420 58%, #101824 100%);
-  --rp-home-feature-bg: linear-gradient(145deg, rgba(20, 32, 47, 0.96), rgba(16, 25, 38, 0.9));
+    radial-gradient(42% 38% at 88% 6%, rgba(57, 225, 213, 0.25), transparent 74%),
+    radial-gradient(39% 40% at 8% 18%, rgba(143, 104, 255, 0.26), transparent 72%),
+    radial-gradient(35% 34% at 78% 82%, rgba(255, 91, 174, 0.11), transparent 76%),
+    linear-gradient(135deg, #121b35 0%, #1a2346 48%, #173748 100%);
+  --rp-home-feature-bg: linear-gradient(145deg, rgba(30, 43, 73, 0.96), rgba(23, 36, 63, 0.9));
+  --rp-code-block-bg: rgba(20, 31, 57, 0.94);
+  --rp-code-title-bg: rgba(36, 51, 84, 0.94);
+  --rp-code-block-border: 1px solid rgba(164, 186, 255, 0.16);
+  --rp-code-block-shadow: 0 16px 42px rgba(4, 10, 30, 0.24);
+}
+
+.dark body {
+  background-color: var(--rp-c-bg);
+  background-image:
+    linear-gradient(rgba(157, 176, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(157, 176, 255, 0.035) 1px, transparent 1px),
+    radial-gradient(ellipse at 8% 8%, rgba(137, 99, 255, 0.16), transparent 34rem),
+    radial-gradient(ellipse at 94% 12%, rgba(53, 218, 205, 0.14), transparent 32rem),
+    radial-gradient(ellipse at 84% 88%, rgba(255, 91, 174, 0.07), transparent 38rem),
+    linear-gradient(135deg, #121b35 0%, #192342 52%, #15313f 100%);
+  background-attachment: fixed;
+  background-size:
+    52px 52px,
+    52px 52px,
+    auto,
+    auto,
+    auto,
+    auto;
 }
 
 body {
@@ -67,8 +91,16 @@ body {
   letter-spacing: -0.035em;
 }
 
+.rp-nav__title__link > span {
+  color: var(--rp-c-brand);
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+}
+
 .rp-doc-layout__sidebar {
-  background: color-mix(in srgb, var(--rp-c-bg) 94%, transparent);
+  background: color-mix(in srgb, var(--rp-c-bg) 86%, transparent);
+  backdrop-filter: blur(16px);
 }
 
 .rp-sidebar-item--active,
@@ -85,6 +117,8 @@ body {
 }
 
 .rp-home-hero__badge {
+  color: var(--rp-c-brand);
+  font-family: var(--rp-font-family-mono);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-size: 0.72rem;
@@ -118,7 +152,13 @@ body {
 
 .rp-home-feature__card:hover {
   transform: translateY(-3px);
+  border-color: var(--rp-c-brand);
   box-shadow: var(--rp-shadow-3);
+}
+
+.dark .rp-home-feature__card:hover {
+  border-color: rgba(102, 240, 223, 0.58);
+  box-shadow: 0 18px 48px rgba(4, 10, 30, 0.3), 0 0 28px rgba(102, 240, 223, 0.12);
 }
 
 .rp-home-feature__icon {

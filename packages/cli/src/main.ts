@@ -7,6 +7,7 @@ import {
   inferPageTitle,
   runMdBook,
   runRspress,
+  scannerDarklyWordmark,
   stageMdBook,
   stageRspress,
   type RspressPage,
@@ -86,7 +87,7 @@ program
 
 program.addHelpText(
   "before",
-  `${chalk.bold.cyan("S C A N N E R  D A R K L Y")}\n${chalk.dim("Markdown docs, brought into focus")}\n\n`,
+  `${chalk.bold.cyan(scannerDarklyWordmark)}\n${chalk.dim("Markdown docs, brought into focus")}\n\n`,
 );
 
 async function prepareSite(
@@ -289,7 +290,7 @@ async function startServer(
             : `${config.site.base}/`;
           const url = new URL(basePath, localUrl).toString();
           console.log();
-          console.log(chalk.bold.cyan("S C A N N E R  D A R K L Y"));
+          console.log(chalk.bold.cyan(scannerDarklyWordmark));
           console.log(chalk.dim("Documentation, brought into focus."));
           console.log(`\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(url)}\n`);
         },

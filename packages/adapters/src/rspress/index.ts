@@ -48,6 +48,8 @@ const rspressPackagePath = require.resolve("@rspress/core/package.json");
 const rspressBin = resolve(dirname(rspressPackagePath), "bin/rspress.js");
 const ansiColorCodes = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
+export const scannerDarklyWordmark = "S C A N N E R  D A R K L Y";
+
 function safeRelativePath(path: string): string {
   const normalized = path.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
   if (normalized.split("/").some((segment) => segment === ".." || segment === ".")) {
@@ -328,6 +330,7 @@ function rspressConfig(site: RspressSite): string {
     title: site.title,
     base: site.base,
     themeConfig: {
+      logoText: scannerDarklyWordmark,
       sidebar: {
         "/": [{ text: site.title, items: sidebar }],
       },
@@ -362,7 +365,7 @@ function generatedLandingPage(site: RspressSite): string {
     `description: ${JSON.stringify(`Browse ${site.title} as a navigable documentation site.`)}`,
     "pageType: home",
     "hero:",
-    `  badge: ${JSON.stringify("SCANNER DARKLY")}`,
+    `  badge: ${JSON.stringify(scannerDarklyWordmark)}`,
     `  name: ${JSON.stringify(site.title)}`,
     `  text: ${JSON.stringify("Your documentation, brought into focus.")}`,
     `  tagline: ${JSON.stringify("Explore the Markdown already living in your repositories, organized into one clear view.")}`,
