@@ -147,7 +147,7 @@ describe("serve output", () => {
       const sourceAsset = join(root, "docs", "diagram.svg");
       await writeFile(
         sourcePage,
-        "# Guide\n\nA small guide for testing.\n\n![Diagram](diagram.svg)\n",
+        "# Guide\n\nA small guide for testing.\n\n```markdown file=specs/plan.md\nA documented example.\n```\n\n![Diagram](diagram.svg)\n",
       );
       await writeFile(
         sourceAsset,
@@ -195,19 +195,19 @@ exclude = []
         expect(verbose.output.stdout).toContain("http://localhost:");
         await writeFile(
           sourcePage,
-          "# Guide\n\nUpdated while the viewer is running.\n\n![Diagram](diagram.svg)\n",
+          "# Guide\n\nUpdated while the viewer is running.\n\n```markdown file=specs/plan.md\nA documented example.\n```\n\n![Diagram](diagram.svg)\n",
         );
         await waitForOutput(
           verbose.child,
           () => verbose.output.stdout,
           "Updated staged documentation.",
         );
-        expect(
-          await readFile(
-            join(root, ".darkly", "site", "rspress", "docs", "guide", "index.md"),
-            "utf8",
-          ),
-        ).toContain("Updated while the viewer is running.");
+        const updatedStagedPage = await readFile(
+          join(root, ".darkly", "site", "rspress", "docs", "guide", "index.md"),
+          "utf8",
+        );
+        expect(updatedStagedPage).toContain("Updated while the viewer is running.");
+        expect(updatedStagedPage).not.toContain("file=specs/plan.md");
         const manifest = JSON.parse(
           await readFile(join(root, ".darkly", "site", "rspress", ".darkly-manifest.json"), "utf8"),
         ) as { files: string[] };
@@ -249,6 +249,7 @@ exclude = []
       await expect(stat(join(customOutputDir, "stale.txt"))).rejects.toThrow();
 
       const preview = await startRspressPreview(join(root, ".darkly", "site", "rspress"));
+      const previewExit = preview.wait();
       try {
         const pageResponse = await fetch(preview.url);
         const page = await pageResponse.text();
@@ -268,6 +269,8 @@ exclude = []
       } finally {
         await preview.stop();
       }
+      const previewStatus = await previewExit;
+      expect(previewStatus.code !== null || previewStatus.signal !== null).toBe(true);
 
       const verboseBuild = await execFile(process.execPath, [...buildArgs, "--verbose"], {
         cwd: process.cwd(),

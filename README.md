@@ -56,9 +56,10 @@ npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --so
 `build` generates a static site (HTML pages and their assets) and prints its
 output directory. Add `--verbose` to include Rspress build logs. When run
 interactively, the build shows numbered steps with elapsed time. With `--source`,
-it starts a background production preview and opens the site in your browser;
-the command returns when the preview is ready. The preview PID is printed so
-you can stop it with `kill <pid>`. Use `--no-open` to skip the preview. Use
+it starts a production preview and opens the site in your browser; the command
+stays open until the preview stops. Press Ctrl+C to stop it; closing the
+terminal or sending an interrupt also stops the preview. Use `--no-open` to
+skip the preview. Use
 `--output <directory>` to choose the static output location. Remote-source
 builds otherwise put the generated site in a unique directory under the OS temp
 directory; local builds keep using the configured cache directory. Use `serve`

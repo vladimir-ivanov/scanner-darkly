@@ -168,7 +168,11 @@ function normalizeCodeFenceLanguages(content: string): string {
     /^(\s*(?:`{3,}|~{3,}))[ \t]*\[\[.*$/gm,
     "$1",
   );
-  const normalizedHighlights = normalizedMetadata.replace(
+  const normalizedFileMetadata = normalizedMetadata.replace(
+    /^(\s*(?:`{3,}|~{3,})[^\r\n]*?)\s+file=(?:"[^"]*"|'[^']*'|[^\s]+)/gim,
+    "$1",
+  );
+  const normalizedHighlights = normalizedFileMetadata.replace(
     /^(\s*(?:`{3,}|~{3,}))([a-z\d_+-]+)(\{\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*\})(?=\s|$)/gim,
     "$1$2 $3",
   );
@@ -741,6 +745,7 @@ export interface RspressRunOptions {
 export interface RspressPreviewHandle {
   url: string;
   pid: number;
+  wait(): Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   stop(): Promise<void>;
 }
 
@@ -768,9 +773,15 @@ export async function startRspressPreview(
   const child = spawn(
     process.execPath,
     [rspressBin, "preview", "--host", "127.0.0.1", "--port", String(port)],
-    { cwd: siteDir, detached: true, stdio: "ignore" },
+    { cwd: siteDir, stdio: "ignore" },
   );
-  child.unref();
+  let exitStatus: { code: number | null; signal: NodeJS.Signals | null } | undefined;
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("exit", (code, signal) => {
+      exitStatus = { code, signal };
+      resolve(exitStatus);
+    });
+  });
 
   await new Promise<void>((resolvePromise, reject) => {
     let settled = false;
@@ -830,15 +841,11 @@ export async function startRspressPreview(
   return {
     url,
     pid: child.pid,
-    stop: () =>
-      new Promise<void>((resolvePromise) => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          resolvePromise();
-          return;
-        }
-        child.once("exit", () => resolvePromise());
-        child.kill("SIGTERM");
-      }),
+    wait: () => exited,
+    stop: async () => {
+      if (!exitStatus) child.kill("SIGTERM");
+      await exited;
+    },
   };
 }
 

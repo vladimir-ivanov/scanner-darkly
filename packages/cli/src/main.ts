@@ -763,18 +763,34 @@ program
             try {
               const preview = await startRspressPreview(siteDir, config.site.base);
               previewSpinner.succeed();
-              console.log(chalk.dim("Static preview running in the background"));
+              console.log(chalk.dim("Static preview is running."));
               console.log(
                 `\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(preview.url)}`,
               );
-              console.log(
-                `  ${chalk.dim("PID")} ${preview.pid} ${chalk.dim(`(stop with kill ${preview.pid})`)}\n`,
-              );
+              console.log(`  ${chalk.dim("Press Ctrl+C to stop the preview.")}\n`);
               void openInBrowser(preview.url).catch((error: unknown) => {
                 console.error(
                   `Could not open the static preview in a browser: ${error instanceof Error ? error.message : String(error)}`,
                 );
               });
+              const stopSignals: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+              let stopping = false;
+              const stopPreview = () => {
+                stopping = true;
+                void preview.stop();
+              };
+              for (const signal of stopSignals) process.once(signal, stopPreview);
+              try {
+                const exit = await preview.wait();
+                if (!stopping && exit.code !== 0) {
+                  throw new Error(
+                    `Static preview exited ${exit.signal ? `from signal ${exit.signal}` : `with code ${exit.code}`}.`,
+                  );
+                }
+                if (stopping) console.log(chalk.dim("\nStatic preview stopped."));
+              } finally {
+                for (const signal of stopSignals) process.off(signal, stopPreview);
+              }
             } catch (error) {
               previewSpinner.fail();
               throw error;

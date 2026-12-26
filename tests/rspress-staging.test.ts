@@ -191,7 +191,7 @@ describe("Rspress staging", () => {
         pages: [
           page(
             "code.md",
-            '```rust,ignore\nfn example() {}\n```\n\n```js,ignore\nexample();\n```\n\n```typescript{3}\nconst example = true;\n```\n\n```TypeScript\nconst upperCaseLanguage = true;\n```\n\n```file\nsome/path.md\n```\n\n```ebnf\nexpression = value;\n```\n\n``` [[1, 6, "component"]]\nconst annotated = true;\n```\n',
+            '```rust,ignore\nfn example() {}\n```\n\n```js,ignore\nexample();\n```\n\n```typescript{3}\nconst example = true;\n```\n\n```TypeScript\nconst upperCaseLanguage = true;\n```\n\n```file\nsome/path.md\n```\n\n```ebnf\nexpression = value;\n```\n\n```markdown file=specs/plan.md\nA documented example.\n```\n\n``` [[1, 6, "component"]]\nconst annotated = true;\n```\n',
           ),
         ],
       });
@@ -203,6 +203,8 @@ describe("Rspress staging", () => {
       expect(content).toContain("```typescript\nconst upperCaseLanguage = true;");
       expect(content).toContain("```text\nsome/path.md");
       expect(content).toContain("```text\nexpression = value;");
+      expect(content).toContain("```markdown\nA documented example.");
+      expect(content).not.toContain("file=specs/plan.md");
       expect(content).toContain("```\nconst annotated = true;");
     } finally {
       await rm(siteDir, { recursive: true, force: true });
