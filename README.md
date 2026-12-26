@@ -80,6 +80,14 @@ the repository. Git sources skip link, anchor, and image validation by default b
 repository-wide Markdown often includes fixtures; add `--validate-links` to
 enable those checks. Default source exclusions omit `test`/`tests`, `benches`,
 and changelog files. Git checkouts are cached under the configured `cache_dir`.
+Use repeatable `--exclude <directory-or-glob>` with `scan`, `build`, or `serve`
+to add exclusions for configured or Git sources. A directory name matches that
+directory anywhere in the source; a path with slashes is relative to `--subdir`.
+Glob patterns are passed through as-is and should be quoted in shells:
+
+```sh
+npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --source https://github.com/microsoft/playwright --exclude packages/playwright/src/agents --exclude '**/examples/**'
+```
 
 ### Public repositories to try
 

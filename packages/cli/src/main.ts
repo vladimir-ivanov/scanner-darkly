@@ -39,6 +39,27 @@ interface SourceOverride {
   subdir?: string;
 }
 
+function collectOptionValue(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
+
+function normalizeExcludePattern(value: string): string {
+  const normalized = value.trim().replaceAll("\\", "/");
+  if (!normalized || normalized.startsWith("/") || normalized.split("/").includes("..")) {
+    throw new Error(`Invalid --exclude path or pattern "${value}". Use a source-relative path.`);
+  }
+  const trimmed = normalized.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  if (!trimmed || trimmed === ".") {
+    throw new Error(`Invalid --exclude path or pattern "${value}".`);
+  }
+  if (
+    ["*", "?", "{", "}", "[", "]", "(", ")", "!", "+", "@"].some((token) => trimmed.includes(token))
+  ) {
+    return trimmed;
+  }
+  return trimmed.includes("/") ? `${trimmed}/**` : `**/${trimmed}/**`;
+}
+
 const localAssetExtension =
   /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|ico|pdf|mp4|webm|mp3|ogg|wav|woff2?|ttf|otf)$/i;
 
@@ -235,29 +256,37 @@ function pathsOverlap(left: string, right: string): boolean {
 function configuredSources(
   config: Awaited<ReturnType<typeof loadConfig>>,
   override?: SourceOverride,
+  additionalExcludes: string[] = [],
 ) {
-  if (!override) return config.sources;
   const defaults = config.sources[0];
-  return [
-    {
-      name: sourceNameFromUrl(override.url),
-      url: override.url,
-      ref: override.ref ?? "HEAD",
-      subdir: override.subdir ?? ".",
-      mount: defaults?.mount ?? "/",
-      include: defaults?.include ?? ["**/*.md", "**/*.mdx"],
-      exclude: defaults?.exclude ?? [
-        "**/node_modules/**",
-        "**/target/**",
-        "**/test/**",
-        "**/tests/**",
-        "**/benches/**",
-        "**/CHANGELOG*.md",
-        "**/vendor/**",
-      ],
-      audience_defaults: defaults?.audience_defaults ?? [],
-    },
-  ];
+  const sources = override
+    ? [
+        {
+          name: sourceNameFromUrl(override.url),
+          url: override.url,
+          ref: override.ref ?? "HEAD",
+          subdir: override.subdir ?? ".",
+          mount: defaults?.mount ?? "/",
+          include: defaults?.include ?? ["**/*.md", "**/*.mdx"],
+          exclude: defaults?.exclude ?? [
+            "**/node_modules/**",
+            "**/target/**",
+            "**/test/**",
+            "**/tests/**",
+            "**/benches/**",
+            "**/CHANGELOG*.md",
+            "**/vendor/**",
+          ],
+          audience_defaults: defaults?.audience_defaults ?? [],
+        },
+      ]
+    : config.sources;
+  if (additionalExcludes.length === 0) return sources;
+  const excludePatterns = additionalExcludes.map(normalizeExcludePattern);
+  return sources.map((source) => ({
+    ...source,
+    exclude: [...source.exclude, ...excludePatterns],
+  }));
 }
 
 program
@@ -288,10 +317,11 @@ async function prepareSite(
   validateLinksOverride?: boolean,
   minReadmeWords = 0,
   outDir?: string,
+  additionalExcludes: string[] = [],
 ) {
   const absoluteConfigPath = resolve(configPath);
   const config = await loadConfig(absoluteConfigPath);
-  const selectedSources = configuredSources(config, sourceOverride);
+  const selectedSources = configuredSources(config, sourceOverride, additionalExcludes);
   if (selectedSources.length === 0) {
     throw new Error(`No sources configured in ${absoluteConfigPath}.`);
   }
@@ -432,6 +462,7 @@ async function startServer(
   validateLinksOverride?: boolean,
   minReadmeWords = 0,
   verbose = false,
+  additionalExcludes: string[] = [],
 ): Promise<void> {
   const { siteDir, sources, port } = await prepareSite(
     configPath,
@@ -439,6 +470,8 @@ async function startServer(
     true,
     validateLinksOverride,
     minReadmeWords,
+    undefined,
+    additionalExcludes,
   );
   const portToUse = portOverride ?? port;
   if (!Number.isInteger(portToUse) || portToUse < 1 || portToUse > 65535) {
@@ -455,7 +488,15 @@ async function startServer(
     }
     syncing = true;
     try {
-      await prepareSite(configPath, sourceOverride, false, validateLinksOverride, minReadmeWords);
+      await prepareSite(
+        configPath,
+        sourceOverride,
+        false,
+        validateLinksOverride,
+        minReadmeWords,
+        undefined,
+        additionalExcludes,
+      );
       console.log("Updated staged documentation.");
     } catch (error) {
       console.error("Could not sync changed documentation:", error);
@@ -502,7 +543,15 @@ async function startServer(
     await Promise.all(
       watchers.map((watcher) => new Promise<void>((ready) => watcher.once("ready", ready))),
     );
-    await prepareSite(configPath, sourceOverride, false, validateLinksOverride, minReadmeWords);
+    await prepareSite(
+      configPath,
+      sourceOverride,
+      false,
+      validateLinksOverride,
+      minReadmeWords,
+      undefined,
+      additionalExcludes,
+    );
     const config = await loadConfig(resolve(configPath));
     if (config.viewer.target === "mdbook") {
       await runMdBook(siteDir, "serve", config.viewer.mdbook.binary, portToUse);
@@ -551,6 +600,12 @@ program
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
+  .option(
+    "--exclude <path-or-glob>",
+    "exclude a source directory or glob (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--validate-links", "validate links, anchors, and images")
   .option("--json", "emit findings as JSON")
   .option("--min-readme-words <count>", "omit short README pages", Number)
@@ -560,6 +615,7 @@ program
       source,
       ref,
       subdir,
+      exclude,
       validateLinks,
       json,
       minReadmeWords,
@@ -568,6 +624,7 @@ program
       source?: string;
       ref: string;
       subdir: string;
+      exclude: string[];
       validateLinks?: boolean;
       json?: boolean;
       minReadmeWords?: number;
@@ -582,6 +639,7 @@ program
         const selectedSources = configuredSources(
           config,
           source ? { url: source, ref, subdir } : undefined,
+          exclude,
         );
         if (selectedSources.length === 0) {
           throw new Error(`No sources configured in ${absoluteConfigPath}.`);
@@ -687,6 +745,12 @@ program
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
+  .option(
+    "--exclude <path-or-glob>",
+    "exclude a source directory or glob (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--validate-links", "validate links, anchors, and images in Git source Markdown")
   .option(
     "--min-readme-words <count>",
@@ -701,6 +765,7 @@ program
       source,
       ref,
       subdir,
+      exclude,
       validateLinks,
       minReadmeWords,
       output,
@@ -711,6 +776,7 @@ program
       source?: string;
       ref: string;
       subdir: string;
+      exclude: string[];
       validateLinks?: boolean;
       minReadmeWords?: number;
       output?: string;
@@ -737,7 +803,15 @@ program
         const { siteDir } = await withSpinner(
           "Step 1/2: Scanning and staging documentation",
           () =>
-            prepareSite(configPath, sourceOverride, true, validateLinks, minReadmeWords, outputDir),
+            prepareSite(
+              configPath,
+              sourceOverride,
+              true,
+              validateLinks,
+              minReadmeWords,
+              outputDir,
+              exclude,
+            ),
           spinnerEnabled,
         );
         if (config.viewer.target === "mdbook") {
@@ -821,6 +895,12 @@ program
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
+  .option(
+    "--exclude <path-or-glob>",
+    "exclude a source directory or glob (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--validate-links", "validate links, anchors, and images in Git source Markdown")
   .option(
     "--min-readme-words <count>",
@@ -835,6 +915,7 @@ program
       source,
       ref,
       subdir,
+      exclude,
       validateLinks,
       minReadmeWords,
     }: {
@@ -844,6 +925,7 @@ program
       source?: string;
       ref: string;
       subdir: string;
+      exclude: string[];
       validateLinks?: boolean;
       minReadmeWords?: number;
     }) => {
@@ -852,7 +934,15 @@ program
           throw new Error("--ref and --subdir require --source.");
         }
         const sourceOverride = source ? { url: source, ref, subdir } : undefined;
-        await startServer(configPath, port, sourceOverride, validateLinks, minReadmeWords, verbose);
+        await startServer(
+          configPath,
+          port,
+          sourceOverride,
+          validateLinks,
+          minReadmeWords,
+          verbose,
+          exclude,
+        );
       } catch (error) {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;

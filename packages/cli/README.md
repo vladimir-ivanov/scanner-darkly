@@ -23,10 +23,10 @@ By default, `serve` prints the Scanner Darkly banner and local URL after the
 viewer is ready. Add `--verbose` to include Rspress development output; Rspress
 errors are shown in either mode. `build` prints the static output directory,
 containing generated HTML pages and assets. Interactive builds show numbered
-steps with elapsed time. With `--source`, they start a background Rspress
-production preview and open it in the browser, then return when it is ready. The
-preview PID is printed; stop it with `kill <pid>`. Pass `--no-open` to skip the
-preview. Add `--verbose` to include Rspress build output.
+steps with elapsed time. With `--source`, they start a Rspress production
+preview and open it in the browser. The command stays open until the preview
+stops; press Ctrl+C or close the terminal to stop it. Pass `--no-open` to skip
+the preview. Add `--verbose` to include Rspress build output.
 
 The `--source` option overrides sources from the config for that command.
 `--ref` accepts a branch, tag, or commit, and `--subdir` selects a directory
@@ -41,6 +41,14 @@ Git source scans skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 `build` or `serve` to enable those checks. Default source exclusions omit
 `tests`, `benches`, and changelog files.
+Pass `--exclude <directory-or-glob>` one or more times to add source-relative
+exclusions to `scan`, `build`, or `serve`. A directory name matches that name
+at any depth; a path containing slashes is relative to `--subdir`. Glob patterns
+are passed through unchanged and should be quoted:
+
+```sh
+npm run darkly -- build --source https://github.com/microsoft/playwright --exclude packages/playwright/src/agents --exclude '**/examples/**'
+```
 
 Use `--min-readme-words <count>` to omit short `README.md`/`README.mdx` pages
 from a build or served site. It counts prose words only (frontmatter, code, HTML

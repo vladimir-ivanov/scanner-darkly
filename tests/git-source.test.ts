@@ -71,8 +71,12 @@ describe("Git source checkout", () => {
       await mkdir(join(repo, "docs", "src", "assets", "images"), { recursive: true });
       await mkdir(join(repo, "docs", "public", "images"), { recursive: true });
       await mkdir(join(repo, "docs", "nested"), { recursive: true });
+      await mkdir(join(repo, "docs", "internal"), { recursive: true });
+      await mkdir(join(repo, "docs", "examples"), { recursive: true });
       await writeFile(join(repo, "README.md"), "# Repository root\n");
       await writeFile(join(repo, "docs", "README.md"), "# Selected docs\n");
+      await writeFile(join(repo, "docs", "internal", "excluded.md"), "# Excluded page\n");
+      await writeFile(join(repo, "docs", "examples", "excluded.md"), "# Excluded example\n");
       await writeFile(
         join(repo, "docs", "guide.mdx"),
         'import diagram from "images/diagram.svg";\n\n# Guide\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
@@ -111,6 +115,10 @@ describe("Git source checkout", () => {
           "main",
           "--subdir",
           "docs",
+          "--exclude",
+          "internal",
+          "--exclude",
+          "**/examples/**",
           "--no-open",
         ],
         { cwd: process.cwd(), timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
@@ -119,6 +127,12 @@ describe("Git source checkout", () => {
       expect(generatedOutputDir).toBeDefined();
       expect(generatedOutputDir?.startsWith(tmpdir())).toBe(true);
       await expect(stat(join(generatedOutputDir ?? "", "index.html"))).resolves.toBeDefined();
+      await expect(
+        stat(join(root, "cache", "site", "rspress", "docs", "internal", "excluded.md")),
+      ).rejects.toThrow();
+      await expect(
+        stat(join(root, "cache", "site", "rspress", "docs", "examples", "excluded.md")),
+      ).rejects.toThrow();
 
       const stagedGuide = await readFile(
         join(root, "cache", "site", "rspress", "docs", "guide.mdx"),
