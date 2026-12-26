@@ -195,6 +195,9 @@ async function prepareSite(
     title: config.site.title,
     base: config.site.base,
     maxDepth: config.nav.max_depth,
+    remoteSourceNames: selectedSources.flatMap((source) =>
+      source.url ? [sourceNameFromUrl(source.url)] : [],
+    ),
     transparentDirs: config.nav.transparent,
     collapseChains: config.nav.collapse_chains,
     validateLinks: validateLinksOverride ?? selectedSources.every((source) => !source.url),

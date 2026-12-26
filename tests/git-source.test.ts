@@ -97,6 +97,16 @@ describe("Git source checkout", () => {
         "utf8",
       );
       expect(stagedGuide).toContain("# Guide");
+      const sourceReadme = await readFile(
+        join(root, "cache", "site", "rspress", "docs", "repository-readme.md"),
+        "utf8",
+      );
+      expect(sourceReadme).toContain("# Selected docs");
+      const home = await readFile(
+        join(root, "cache", "site", "rspress", "docs", "index.md"),
+        "utf8",
+      );
+      expect(home).toContain("Generated content for Repository.");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

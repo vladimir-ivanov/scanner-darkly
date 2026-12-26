@@ -33,6 +33,10 @@ The `--source` option overrides sources from the config for that command.
 inside the checkout. The same fields can be set on a `[[sources]]` config entry
 using `url`, `ref`, and `subdir`.
 
+Remote-source builds label the landing page with the scanned repository and
+identify it as generated content. Local sources and Scanner Darkly documentation
+keep the branded landing page.
+
 Git source scans skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 `build` or `serve` to enable those checks. Default source exclusions omit
