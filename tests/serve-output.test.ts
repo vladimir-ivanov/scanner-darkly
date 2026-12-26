@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -81,6 +81,40 @@ async function waitForReadyBanner(
   });
 }
 
+async function waitForOutput(
+  child: ChildProcess,
+  output: () => string,
+  expected: string,
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out waiting for output: ${expected}`));
+    }, 20_000);
+    const check = () => {
+      if (output().includes(expected)) {
+        cleanup();
+        resolve();
+      }
+    };
+    const onClose = (code: number | null, signal: NodeJS.Signals | null) => {
+      cleanup();
+      reject(new Error(`Serve exited before output (${code ?? signal}).`));
+    };
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.stdout?.off("data", check);
+      child.stderr?.off("data", check);
+      child.off("close", onClose);
+    };
+
+    child.stdout?.on("data", check);
+    child.stderr?.on("data", check);
+    child.once("close", onClose);
+    check();
+  });
+}
+
 async function stopServe(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
@@ -93,7 +127,8 @@ describe("serve output", () => {
     const root = await mkdtemp(join(process.cwd(), ".darkly-serve-output-"));
     try {
       await mkdir(join(root, "docs"));
-      await writeFile(join(root, "docs", "README.md"), "# Guide\n\nA small guide for testing.\n");
+      const sourcePage = join(root, "docs", "README.md");
+      await writeFile(sourcePage, "# Guide\n\nA small guide for testing.\n");
       const configPath = join(root, "darkly.toml");
       await writeFile(
         configPath,
@@ -134,6 +169,18 @@ exclude = []
         await waitForReadyBanner(verbose.child, () => verbose.output.stdout, "http://localhost:");
         expect(`${verbose.output.stdout}${verbose.output.stderr}`).toContain("Rspress v");
         expect(verbose.output.stdout).toContain("http://localhost:");
+        await writeFile(sourcePage, "# Guide\n\nUpdated while the viewer is running.\n");
+        await waitForOutput(
+          verbose.child,
+          () => verbose.output.stdout,
+          "Updated staged documentation.",
+        );
+        expect(
+          await readFile(
+            join(root, ".darkly", "site", "rspress", "docs", "guide", "index.md"),
+            "utf8",
+          ),
+        ).toContain("Updated while the viewer is running.");
       } finally {
         await stopServe(verbose.child);
       }
