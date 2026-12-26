@@ -2,8 +2,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
+import { get as httpGet } from "node:http";
 import { loadFrontMatter } from "@rspress/shared/node-utils";
 import type { ScannedDocument } from "@darkly/core";
+import { darklyThemeCss } from "./theme.js";
 
 export interface RspressPage extends ScannedDocument {
   sourceName: string;
@@ -44,6 +46,7 @@ interface Manifest {
 const require = createRequire(import.meta.url);
 const rspressPackagePath = require.resolve("@rspress/core/package.json");
 const rspressBin = resolve(dirname(rspressPackagePath), "bin/rspress.js");
+const ansiColorCodes = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 function safeRelativePath(path: string): string {
   const normalized = path.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
@@ -338,7 +341,53 @@ function rspressConfig(site: RspressSite): string {
         }
       : {}),
   };
-  return `import { defineConfig } from "@rspress/core";\n\nexport default defineConfig(${JSON.stringify(config, null, 2)});\n`;
+  return `import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "@rspress/core";
+
+const config = ${JSON.stringify(config, null, 2)};
+config.globalStyles = join(dirname(fileURLToPath(import.meta.url)), "darkly-theme.css");
+
+export default defineConfig(config);
+`;
+}
+
+function generatedLandingPage(site: RspressSite): string {
+  const featuredPages = site.pages.slice(0, 6);
+  const firstPage = site.pages.find((page) => pageRoute(page) !== "/");
+  const iconCycle = ["◉", "↗", "▤"];
+  const lines = [
+    "---",
+    `title: ${JSON.stringify(site.title)}`,
+    `description: ${JSON.stringify(`Browse ${site.title} as a navigable documentation site.`)}`,
+    "pageType: home",
+    "hero:",
+    `  badge: ${JSON.stringify("SCANNER DARKLY")}`,
+    `  name: ${JSON.stringify(site.title)}`,
+    `  text: ${JSON.stringify("Your documentation, brought into focus.")}`,
+    `  tagline: ${JSON.stringify("Explore the Markdown already living in your repositories, organized into one clear view.")}`,
+  ];
+  if (firstPage) {
+    lines.push(
+      "  actions:",
+      `    - theme: brand`,
+      `      text: ${JSON.stringify("Explore the documentation")}`,
+      `      link: ${JSON.stringify(pageRoute(firstPage))}`,
+    );
+  }
+  if (featuredPages.length > 0) {
+    lines.push("features:");
+    for (const [index, page] of featuredPages.entries()) {
+      lines.push(
+        `  - icon: ${JSON.stringify(iconCycle[index % iconCycle.length])}`,
+        `    title: ${JSON.stringify(page.title)}`,
+        `    details: ${JSON.stringify(`A guide from ${page.sourceName}.`)}`,
+        `    link: ${JSON.stringify(pageRoute(page))}`,
+      );
+    }
+  }
+  lines.push("---", "");
+  return `${lines.join("\n")}\n`;
 }
 
 async function readManifest(siteDir: string): Promise<Manifest> {
@@ -366,6 +415,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   const expectedFiles = new Set([
     "DO_NOT_EDIT.md",
     "rspress.config.mjs",
+    "darkly-theme.css",
     ".darkly-manifest.json",
     ...site.pages.map((page) => `docs/${stagedPath(page)}`),
     "docs/index.md",
@@ -388,16 +438,9 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
 
   await mkdir(join(siteDir, "docs"), { recursive: true });
   if (!site.pages.some((page) => stagedPath(page) === "index.md")) {
-    const landingPage = `# ${site.title}\n\n${site.pages
-      .map(
-        (page) =>
-          `- [${page.title}](${stagedPath(page)
-            .replace(/\.mdx?$/i, "")
-            .replace(/\/index$/i, "")})`,
-      )
-      .join("\n")}\n`;
-    await writeIfChanged(join(siteDir, "docs/index.md"), landingPage);
+    await writeIfChanged(join(siteDir, "docs/index.md"), generatedLandingPage(site));
   }
+  await writeIfChanged(join(siteDir, "darkly-theme.css"), darklyThemeCss);
   await writeIfChanged(join(siteDir, "rspress.config.mjs"), rspressConfig(site));
   await writeIfChanged(
     join(siteDir, "DO_NOT_EDIT.md"),
@@ -409,27 +452,86 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   );
 }
 
+export interface RspressRunOptions {
+  port?: number;
+  verbose?: boolean;
+  onReady?: (localUrl: string) => void;
+}
+
 export function runRspress(
   siteDir: string,
   command: "dev" | "build",
-  port?: number,
+  options: RspressRunOptions = {},
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     const args = [rspressBin, command];
-    if (command === "dev" && port !== undefined) args.push("--port", String(port));
+    const port = options.port ?? 3000;
+    if (command === "dev") args.push("--port", String(port));
+    const showOutput = command !== "dev" || options.verbose === true;
     const child = spawn(process.execPath, args, {
       cwd: siteDir,
-      stdio: "inherit",
+      stdio: ["inherit", "pipe", "pipe"],
     });
+    let closed = false;
+    let ready = false;
+    let pendingOutput = "";
+    let capturedOutput = "";
+    const cleanup = () => {
+      process.off("SIGINT", forwardSignal);
+      process.off("SIGTERM", forwardSignal);
+    };
+    const markReady = (localUrl: string) => {
+      if (ready) return;
+      ready = true;
+      options.onReady?.(localUrl);
+    };
+    const probeServer = (localUrl: string) => {
+      if (ready || closed) return;
+      const request = httpGet(localUrl, (response) => {
+        response.resume();
+        markReady(localUrl);
+      });
+      request.setTimeout(1000, () => request.destroy());
+      request.once("error", () => {
+        if (!ready && !closed) {
+          const retry = setTimeout(() => probeServer(localUrl), 100);
+          retry.unref();
+        }
+      });
+    };
     const forwardSignal = (signal: NodeJS.Signals) => {
       child.kill(signal);
     };
     process.once("SIGINT", forwardSignal);
     process.once("SIGTERM", forwardSignal);
-    child.once("error", reject);
+    child.stdout?.on("data", (chunk: Buffer) => {
+      const output = chunk.toString();
+      if (showOutput) {
+        process.stdout.write(output);
+      } else {
+        capturedOutput = `${capturedOutput}${output}`.slice(-32_768);
+      }
+      pendingOutput += output;
+      const lines = pendingOutput.split(/\r?\n/);
+      pendingOutput = lines.pop() ?? "";
+      for (const line of lines) {
+        const localUrl = line.replace(ansiColorCodes, "").match(/\bLocal:\s+(https?:\/\/\S+)/)?.[1];
+        if (command === "dev" && localUrl) probeServer(localUrl);
+        if (!showOutput && /\b(error|failed|fatal|exception)\b/i.test(line)) {
+          process.stdout.write(`${line}\n`);
+        }
+      }
+    });
+    child.stderr?.on("data", (chunk: Buffer) => process.stderr.write(chunk));
+    child.once("error", (error) => {
+      closed = true;
+      cleanup();
+      reject(error);
+    });
     child.once("close", (code, signal) => {
-      process.off("SIGINT", forwardSignal);
-      process.off("SIGTERM", forwardSignal);
+      closed = true;
+      cleanup();
+      if (code !== 0 && !showOutput && capturedOutput) process.stderr.write(capturedOutput);
       if (code === 0) {
         resolvePromise();
       } else if (signal === "SIGINT" || signal === "SIGTERM") {

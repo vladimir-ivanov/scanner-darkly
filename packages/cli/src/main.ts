@@ -18,6 +18,7 @@ import {
   validateScannedPages,
   type Finding,
 } from "@darkly/core";
+import chalk from "chalk";
 import { Command } from "commander";
 
 const program = new Command();
@@ -71,7 +72,22 @@ program
   .name("darkly")
   .description("Scan repositories and build a navigable documentation site.")
   .version("0.1.0")
+  .configureHelp({
+    styleTitle: (text) => chalk.bold.cyan(text),
+    styleUsage: (text) => chalk.dim(text),
+    styleCommandText: (text) => chalk.green(text),
+    styleCommandDescription: (text) => chalk.dim(text),
+    styleOptionText: (text) => chalk.yellow(text),
+    styleOptionDescription: (text) => chalk.dim(text),
+    styleSubcommandText: (text) => chalk.green(text),
+    styleSubcommandDescription: (text) => chalk.dim(text),
+  })
   .option("--timings", "print per-stage timings (available in a later milestone)");
+
+program.addHelpText(
+  "before",
+  `${chalk.bold.cyan("S C A N N E R  D A R K L Y")}\n${chalk.dim("Markdown docs, brought into focus")}\n\n`,
+);
 
 async function prepareSite(
   configPath: string,
@@ -190,6 +206,7 @@ async function startServer(
   sourceOverride?: SourceOverride,
   validateLinksOverride?: boolean,
   minReadmeWords = 0,
+  verbose = false,
 ): Promise<void> {
   const { siteDir, sources, port } = await prepareSite(
     configPath,
@@ -202,8 +219,6 @@ async function startServer(
   if (!Number.isInteger(portToUse) || portToUse < 1 || portToUse > 65535) {
     throw new Error(`Invalid port "${portToUse}". Choose a value from 1 to 65535.`);
   }
-  console.log(`Staged documentation in ${siteDir}`);
-  console.log("Starting Rspress; edit the original Markdown files to update the served site.");
 
   let pendingSync: NodeJS.Timeout | undefined;
   let syncing = false;
@@ -265,7 +280,20 @@ async function startServer(
     if (config.viewer.target === "mdbook") {
       await runMdBook(siteDir, "serve", config.viewer.mdbook.binary, portToUse);
     } else {
-      await runRspress(siteDir, "dev", portToUse);
+      await runRspress(siteDir, "dev", {
+        port: portToUse,
+        verbose,
+        onReady: (localUrl) => {
+          const basePath = config.site.base.endsWith("/")
+            ? config.site.base
+            : `${config.site.base}/`;
+          const url = new URL(basePath, localUrl).toString();
+          console.log();
+          console.log(chalk.bold.cyan("S C A N N E R  D A R K L Y"));
+          console.log(chalk.dim("Documentation, brought into focus."));
+          console.log(`\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(url)}\n`);
+        },
+      });
     }
   } finally {
     if (pendingSync) clearTimeout(pendingSync);
@@ -485,6 +513,7 @@ program
   .description("Stage local or Git Markdown sources and serve them with Rspress")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
   .option("-p, --port <port>", "port to serve on (overrides config)", Number)
+  .option("-v, --verbose", "show Rspress development output")
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
@@ -498,6 +527,7 @@ program
     async ({
       config: configPath,
       port,
+      verbose,
       source,
       ref,
       subdir,
@@ -506,6 +536,7 @@ program
     }: {
       config: string;
       port?: number;
+      verbose?: boolean;
       source?: string;
       ref: string;
       subdir: string;
@@ -517,7 +548,7 @@ program
           throw new Error("--ref and --subdir require --source.");
         }
         const sourceOverride = source ? { url: source, ref, subdir } : undefined;
-        await startServer(configPath, port, sourceOverride, validateLinks, minReadmeWords);
+        await startServer(configPath, port, sourceOverride, validateLinks, minReadmeWords, verbose);
       } catch (error) {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;

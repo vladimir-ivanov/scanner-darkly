@@ -54,7 +54,15 @@ describe("Rspress staging", () => {
       expect(await readFile(join(siteDir, "docs/demo/guide/index.md"), "utf8")).toContain(
         "# Guide",
       );
-      expect(await readFile(join(siteDir, "rspress.config.mjs"), "utf8")).toContain("Demo Docs");
+      const config = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
+      expect(config).toContain("Demo Docs");
+      expect(config).toContain("config.globalStyles");
+      expect(await readFile(join(siteDir, "darkly-theme.css"), "utf8")).toContain(
+        "--rp-home-hero-title-bg",
+      );
+      const home = await readFile(join(siteDir, "docs/index.md"), "utf8");
+      expect(home).toContain("pageType: home");
+      expect(home).toContain("features:");
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }

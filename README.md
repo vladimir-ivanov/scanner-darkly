@@ -27,8 +27,13 @@ Start the self-hosted documentation site:
 npm run serve
 ```
 
-The site runs at `http://localhost:3000` and watches the repository's Markdown
-sources for changes.
+The CLI prints the Scanner Darkly banner and local URL when the viewer is ready,
+and watches the repository's Markdown sources for changes. Add `--verbose` to
+show Rspress development logs:
+
+```sh
+npm run darkly -- serve --verbose
+```
 
 Darkly stages Markdown before starting Rspress. Editing, adding, or removing
 source Markdown updates the staged site while its server is running. Build it

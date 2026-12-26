@@ -4,6 +4,7 @@ export {
   runRspress,
   stageRspress,
   type RspressPage,
+  type RspressRunOptions,
   type RspressSite,
   type SidebarItem,
 } from "./rspress/index.js";
