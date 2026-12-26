@@ -5,23 +5,25 @@ audience: consume
 
 # Command-line package
 
-The CLI loads a config file, scans local or Git Markdown sources, stages the
-Rspress project, and starts Rspress. Git checkouts are cached beneath
-`cache_dir/sources/`; `serve` watches the checked-out Markdown and re-stages
-additions, edits, and removals.
+The CLI scans local or Git Markdown sources and stages a Rspress project. `build`
+generates a static site with HTML pages and assets; `serve` starts the live
+development server and watches Markdown sources for changes. Git checkouts are
+cached beneath `cache_dir/sources/`.
 
 ```sh
 npm run darkly -- serve
 npm run darkly -- serve --verbose
 npm run darkly -- build --source https://github.com/biomejs/biome --ref main
 npm run darkly -- build --source https://github.com/biomejs/biome --ref main --verbose
+# Optional: preview the remote source in the live development server
 npm run darkly -- serve --source https://github.com/biomejs/biome --ref main
 ```
 
 By default, `serve` prints the Scanner Darkly banner and local URL after the
 viewer is ready. Add `--verbose` to include Rspress development output; Rspress
-errors are shown in either mode. `build` prints the static output directory;
-add `--verbose` to include Rspress build output.
+errors are shown in either mode. `build` does not start a server; it prints the
+static output directory, containing generated HTML pages and assets. Add
+`--verbose` to include Rspress build output.
 
 The `--source` option overrides sources from the config for that command.
 `--ref` accepts a branch, tag, or commit, and `--subdir` selects a directory

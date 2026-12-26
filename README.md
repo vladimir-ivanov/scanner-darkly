@@ -53,8 +53,10 @@ npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly --help
 npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --source https://github.com/biomejs/biome --ref main
 ```
 
-The build prints the static site's output directory. Add `--verbose` to include
-Rspress build logs.
+`build` generates a static site (HTML pages and their assets) and prints its
+output directory; it does not start a server. Add `--verbose` to include Rspress
+build logs. Use `serve` when you want a live local preview, including for a Git
+source.
 
 This installs the repository's root `darkly` binary and builds its bundled
 entry point during package preparation. Use a version tag instead of `main`
@@ -88,7 +90,7 @@ Build the Biome docs while omitting README pages with fewer than 20 prose words:
 npm run darkly -- build --source https://github.com/biomejs/biome --ref main --min-readme-words 20
 ```
 
-Then start the site with the same threshold to browse the filtered navigation:
+To preview the filtered navigation in the live local viewer, use the same threshold:
 
 ```sh
 npm run darkly -- serve --source https://github.com/biomejs/biome --ref main --min-readme-words 20
