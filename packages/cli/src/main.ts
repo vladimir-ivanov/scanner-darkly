@@ -1,13 +1,16 @@
 import { resolve, dirname, relative, sep, isAbsolute, posix, join } from "node:path";
-import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
+import { createInterface } from "node:readline/promises";
 import { watch } from "chokidar";
 import { resolveGitSource } from "./git-source.js";
 import picomatch from "picomatch";
 import { resolve as resolvePath } from "node:path";
 import {
   inferPageTitle,
+  renderDiagramMarkdown,
+  renderDiagramMdx,
   runMdBook,
   runRspress,
   scannerDarklyWordmark,
@@ -20,9 +23,16 @@ import {
 } from "@darkly/adapters";
 import {
   filterShortReadmes,
+  detectArtifacts,
+  generateEntityRelationshipGraph,
+  generateRepositoryGraph,
+  generateServiceTopologyGraph,
+  generateWorkspaceDependencyGraph,
   loadConfig,
   scanLocalSource,
   validateScannedPages,
+  type DiagramGraph,
+  type StructuralArtifact,
   type Finding,
 } from "@darkly/core";
 import chalk from "chalk";
@@ -62,6 +72,155 @@ function normalizeExcludePattern(value: string): string {
 
 const localAssetExtension =
   /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|ico|pdf|mp4|webm|mp3|ogg|wav|woff2?|ttf|otf)$/i;
+
+type DiagramGenerator = "workspace-deps" | "repo-map" | "prisma-erd" | "service-topology";
+
+interface SourceArtifacts {
+  name: string;
+  mount: string;
+  artifacts: StructuralArtifact[];
+}
+
+function suggestedDiagramGenerators(
+  groups: SourceArtifacts[],
+  sourceCount: number,
+): DiagramGenerator[] {
+  const artifacts = groups.flatMap((group) => group.artifacts);
+  const generators: DiagramGenerator[] = [];
+  if (
+    artifacts.some((artifact) =>
+      ["workspace-manifest", "pnpm-workspace", "cargo-manifest"].includes(artifact.kind),
+    )
+  ) {
+    generators.push("workspace-deps");
+  }
+  if (sourceCount > 1) generators.push("repo-map");
+  if (artifacts.some((artifact) => ["prisma-schema", "sql-schema"].includes(artifact.kind))) {
+    generators.push("prisma-erd");
+  }
+  if (artifacts.some((artifact) => artifact.kind === "docker-compose")) {
+    generators.push("service-topology");
+  }
+  return generators;
+}
+
+async function promptForDiagramGenerators(
+  groups: SourceArtifacts[],
+  sourceCount: number,
+): Promise<DiagramGenerator[] | undefined> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return undefined;
+  const suggestions = suggestedDiagramGenerators(groups, sourceCount);
+  if (suggestions.length === 0) return undefined;
+  const artifactNames = [
+    ...new Set(groups.flatMap((group) => group.artifacts.map((item) => item.relPath))),
+  ];
+  console.log(`Detected structural artifacts: ${artifactNames.join(", ")}`);
+  console.log(`Available diagrams: ${suggestions.join(", ")}`);
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await terminal.question(
+      "Generate these diagrams and save them to darkly.toml? (y/N) ",
+    );
+    return /^y(?:es)?$/i.test(answer.trim()) ? suggestions : undefined;
+  } finally {
+    terminal.close();
+  }
+}
+
+async function appendDiagramConfig(configPath: string, enabled: DiagramGenerator[]): Promise<void> {
+  const existing = await readFile(configPath, "utf8");
+  const values = enabled.map((name) => JSON.stringify(name)).join(", ");
+  await writeFile(
+    configPath,
+    `${existing.trimEnd()}\n\n[diagrams]\nenabled = [${values}]\nmount = "/architecture"\n`,
+    "utf8",
+  );
+}
+
+function diagramPage(
+  title: string,
+  relPath: string,
+  mount: string,
+  graph: DiagramGraph,
+  target: "rspress" | "mdbook",
+): RspressPage {
+  const isRspress = target === "rspress";
+  return {
+    sourceName: "architecture",
+    mount,
+    relPath: isRspress ? relPath.replace(/\.md$/, ".mdx") : relPath,
+    title,
+    content: isRspress ? renderDiagramMdx(title, graph) : renderDiagramMarkdown(title, graph),
+  };
+}
+
+function createDiagramPages(
+  enabled: DiagramGenerator[],
+  mount: string,
+  sourceGroups: SourceArtifacts[],
+  sourceMetadata: Array<{ name: string; mount: string; url?: string }>,
+  pages: RspressPage[],
+  target: "rspress" | "mdbook",
+): RspressPage[] {
+  const generated: RspressPage[] = [];
+  if (enabled.includes("workspace-deps")) {
+    for (const group of sourceGroups) {
+      const relevantArtifacts = group.artifacts.filter((artifact) =>
+        ["workspace-manifest", "package-manifest", "pnpm-workspace", "cargo-manifest"].includes(
+          artifact.kind,
+        ),
+      );
+      if (relevantArtifacts.length === 0) continue;
+      const links = new Map<string, string>();
+      for (const page of pages.filter((candidate) => candidate.sourceName === group.name)) {
+        if (!/^README\.mdx?$/i.test(page.relPath.split("/").at(-1) ?? "")) continue;
+        const packagePath = page.relPath.split("/").slice(0, -1).join("/");
+        const route = `/${[page.mount, packagePath].filter(Boolean).join("/")}`.replace(
+          /\/+/g,
+          "/",
+        );
+        links.set(packagePath, route.endsWith("/") ? route : `${route}/`);
+      }
+      const graph = generateWorkspaceDependencyGraph(relevantArtifacts, links);
+      if (graph.nodes.length > 0) {
+        generated.push(
+          diagramPage(
+            `${group.name} Workspace Dependencies`,
+            `workspace-deps-${group.name.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}.md`,
+            mount,
+            graph,
+            target,
+          ),
+        );
+      }
+    }
+  }
+  if (enabled.includes("repo-map") && sourceMetadata.length > 0) {
+    generated.push(
+      diagramPage(
+        "Repository Ecosystem",
+        "repo-map.md",
+        mount,
+        generateRepositoryGraph(sourceMetadata),
+        target,
+      ),
+    );
+  }
+  const artifacts = sourceGroups.flatMap((group) => group.artifacts);
+  if (enabled.includes("prisma-erd")) {
+    const graph = generateEntityRelationshipGraph(artifacts);
+    if (graph.nodes.length > 0) {
+      generated.push(diagramPage("Data Model", "data-model.md", mount, graph, target));
+    }
+  }
+  if (enabled.includes("service-topology")) {
+    const graph = generateServiceTopologyGraph(artifacts);
+    if (graph.nodes.length > 0) {
+      generated.push(diagramPage("Service Topology", "service-topology.md", mount, graph, target));
+    }
+  }
+  return generated;
+}
 
 interface AssetReference {
   relPath: string;
@@ -324,6 +483,7 @@ async function prepareSite(
   outDir?: string,
   additionalExcludes: string[] = [],
   nonInteractive = program.opts().nonInteractive === true || process.env.CI === "true",
+  allowDiagramPrompt = false,
 ) {
   const absoluteConfigPath = resolve(configPath);
   const config = await loadConfig(absoluteConfigPath);
@@ -337,6 +497,7 @@ async function prepareSite(
   const pages: RspressPage[] = [];
   const assets: RspressAsset[] = [];
   const missingAssets: RspressMissingAsset[] = [];
+  const sourceArtifacts: SourceArtifacts[] = [];
   for (const source of selectedSources) {
     if (!source.url && !source.path) {
       throw new Error(`Source "${source.name}" has no repository URL or local path.`);
@@ -372,6 +533,11 @@ async function prepareSite(
       throw new Error(`Source "${source.name}" is not a directory: ${root}`);
     }
     const scannedDocuments = await scanLocalSource(root, source.include, source.exclude);
+    sourceArtifacts.push({
+      name: source.name,
+      mount: source.mount,
+      artifacts: await detectArtifacts(root, source.exclude),
+    });
     const documents = filterShortReadmes(scannedDocuments, minReadmeWords);
     if (documents.length !== scannedDocuments.length) {
       console.log(
@@ -394,6 +560,38 @@ async function prepareSite(
       missingAssets.push(...collectedAssets.missingAssets);
     }
     pages.push(...sourcePages);
+  }
+
+  let enabledDiagrams = config.diagrams?.enabled;
+  if (
+    enabledDiagrams === undefined &&
+    allowDiagramPrompt &&
+    !nonInteractive &&
+    process.stdin.isTTY &&
+    process.stdout.isTTY
+  ) {
+    const selected = await promptForDiagramGenerators(sourceArtifacts, selectedSources.length);
+    if (selected !== undefined) {
+      enabledDiagrams = selected;
+      await appendDiagramConfig(absoluteConfigPath, selected);
+    }
+  }
+  if (enabledDiagrams && enabledDiagrams.length > 0) {
+    const sourceMetadata = selectedSources.map((source) => ({
+      name: source.name,
+      mount: source.mount,
+      ...(source.url ? { url: source.url } : {}),
+    }));
+    pages.push(
+      ...createDiagramPages(
+        enabledDiagrams,
+        config.diagrams?.mount ?? "/architecture",
+        sourceArtifacts,
+        sourceMetadata,
+        pages,
+        config.viewer.target,
+      ),
+    );
   }
 
   pages.sort((left, right) => {
@@ -483,6 +681,8 @@ async function startServer(
     minReadmeWords,
     undefined,
     additionalExcludes,
+    undefined,
+    true,
   );
   const portToUse = portOverride ?? port;
   if (!Number.isInteger(portToUse) || portToUse < 1 || portToUse > 65535) {
@@ -587,6 +787,61 @@ async function startServer(
     await Promise.all(watchers.map((watcher) => watcher.close()));
   }
 }
+
+program
+  .command("init")
+  .description("Create a starter darkly.toml configuration")
+  .option("-c, --config <file>", "configuration file to create", defaultConfigPath)
+  .action(async ({ config: configPath }: { config: string }) => {
+    try {
+      const absoluteConfigPath = resolve(configPath);
+      try {
+        await stat(absoluteConfigPath);
+        throw new Error(`Configuration already exists: ${absoluteConfigPath}`);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      }
+      const artifacts = await detectArtifacts(process.cwd(), [
+        "**/.git/**",
+        "**/.darkly/**",
+        "**/node_modules/**",
+        "**/dist/**",
+        "**/target/**",
+        "**/vendor/**",
+      ]);
+      let enabled: DiagramGenerator[] = [];
+      if (
+        process.stdin.isTTY &&
+        process.stdout.isTTY &&
+        process.env.CI !== "true" &&
+        program.opts().nonInteractive !== true
+      ) {
+        enabled =
+          (await promptForDiagramGenerators([{ name: "local", mount: "/", artifacts }], 1)) ?? [];
+      }
+      const valueList = enabled.map((name) => JSON.stringify(name)).join(", ");
+      const config = [
+        "[site]",
+        'title = "Engineering Docs"',
+        'base = "/"',
+        "",
+        "[[sources]]",
+        'name = "local"',
+        'path = "."',
+        'mount = "/"',
+        "",
+        "[diagrams]",
+        `enabled = [${valueList}]`,
+        'mount = "/architecture"',
+        "",
+      ].join("\n");
+      await writeFile(absoluteConfigPath, config, { flag: "wx", encoding: "utf8" });
+      console.log(`Created ${absoluteConfigPath}`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
+  });
 
 program
   .command("config")

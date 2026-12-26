@@ -74,6 +74,15 @@ export const configSchema = z
       .strict()
       .prefault({}),
     sources: z.array(sourceSchema).default([]),
+    diagrams: z
+      .object({
+        enabled: z
+          .array(z.enum(["workspace-deps", "repo-map", "prisma-erd", "service-topology"]))
+          .default([]),
+        mount: z.string().min(1).default("/architecture"),
+      })
+      .strict()
+      .optional(),
     nav: z
       .object({
         max_depth: z.number().int().min(1).max(8).default(4),

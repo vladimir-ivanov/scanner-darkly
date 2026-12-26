@@ -62,6 +62,18 @@ describe("darkly config", () => {
     expect(config.nav.collapse_chains).toBe(true);
   });
 
+  it("accepts opt-in diagram generators and a custom mount", () => {
+    const config = parseConfig(
+      '[diagrams]\nenabled = ["workspace-deps", "repo-map", "prisma-erd"]\nmount = "/architecture"\n',
+      "/repo/darkly.toml",
+    );
+
+    expect(config.diagrams).toEqual({
+      enabled: ["workspace-deps", "repo-map", "prisma-erd"],
+      mount: "/architecture",
+    });
+  });
+
   it("reports the file and invalid key for a bad config value", () => {
     expect(() => parseConfig("[nav]\nmax_depth = 9\n", "/repo/darkly.toml")).toThrow(
       '/repo/darkly.toml: invalid configuration ("nav.max_depth"',

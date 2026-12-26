@@ -11,6 +11,35 @@ packages:
 The project targets Node.js 22.12 or newer. Install dependencies with
 `npm install`, then run `npm run darkly -- --help`.
 
+## Features
+
+- **Local and Git sources:** scan Markdown from a local directory or clone
+  GitHub, GitLab, Azure DevOps, and generic Git URLs with `[[sources]]` or
+  `--source`. Supports `--ref`, `--subdir`, repeatable `--exclude`, cached
+  checkouts with collision-free URL/ref cache keys, shallow and sparse
+  checkouts, environment-token passthrough, and `--non-interactive` CI mode.
+- **Markdown resilience:** rewrites links to source files outside the scanned
+  Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
+  Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
+  frontmatter, and handles remote MDX imports, assets, and code-fence metadata.
+- **Deterministic architecture diagrams:** detects workspace manifests,
+  `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
+  `docker-compose.yml` files and generates workspace dependency graphs,
+  multi-repository ecosystem maps, entity-relationship diagrams, and service
+  topology maps. Diagrams are opt-in through `[diagrams]` in `darkly.toml`,
+  rendered as linked React SVG in Rspress, and available as Mermaid Markdown or
+  a viewer-neutral JSON graph IR.
+- **Guided setup and CI safety:** `darkly init` creates a starter
+  `darkly.toml`; interactive `init` and `serve` runs can suggest diagram
+  generators based on detected project files and save the choice to config,
+  while CI/non-interactive runs never prompt.
+- **Read-only checks and audit:** `darkly scan` reports link, anchor, and image
+  findings with `--json` and optional short-README filtering; generated sites
+  include an **Audit** page with broken links, anchors, and missing assets.
+- **Navigation and build controls:** UI/CLI controls for maximum depth,
+  transparent directories, collapsed directory chains, `--min-readme-words`,
+  static builds, `--output`, local serve with live reload, and static preview.
+
 The default `darkly.toml` scans this repository's own Markdown, so the docs
 site is also the first real example of Scanner Darkly. GitHub repositories can
 be scanned using a `[[sources]]` `url`, or directly for a one-off build.
@@ -38,6 +67,31 @@ npm run darkly -- serve --verbose
 Darkly stages Markdown before starting Rspress. Editing, adding, or removing
 source Markdown updates the staged site while its server is running. Build it
 with `npm run build`.
+
+### Architecture diagrams
+
+Diagrams are opt-in and reproducible through `darkly.toml`:
+
+```toml
+[diagrams]
+enabled = ["workspace-deps", "repo-map", "prisma-erd", "service-topology"]
+mount = "/architecture"
+```
+
+The available generators are `workspace-deps` (internal package dependencies
+from `package.json` workspaces, `pnpm-workspace.yaml`, and `Cargo.toml`),
+`repo-map` (all configured `[[sources]]` and their mounts), `prisma-erd`
+(Prisma models and SQL `CREATE TABLE`/`REFERENCES` relationships), and
+`service-topology` (Docker Compose services, `depends_on` edges, and ports).
+Generated pages include clickable links to package READMEs and source mounts.
+In Rspress they render as inline React SVG components; Markdown export/viewer
+targets use Mermaid diagrams, and `@darkly/core` also returns the same graph as
+viewer-neutral `{ nodes, edges, links }` JSON.
+
+Create a starter config with `npm run darkly -- init`. In an interactive
+terminal, `init` and `serve` detect structural files and offer to save the
+matching generators to `darkly.toml`; in CI (`CI=true`) or with
+`--non-interactive`, they skip prompts and follow the config strictly.
 
 To build documentation directly from Biome's GitHub repository:
 

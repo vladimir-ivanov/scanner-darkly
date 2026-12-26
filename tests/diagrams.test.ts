@@ -1,0 +1,264 @@
+import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  detectArtifacts,
+  generateEntityRelationshipGraph,
+  generateRepositoryGraph,
+  generateServiceTopologyGraph,
+  generateWorkspaceDependencyGraph,
+} from "../packages/core/src/index.js";
+import {
+  renderDiagramMarkdown,
+  renderDiagramMdx,
+  stageRspress,
+} from "../packages/adapters/src/index.js";
+
+describe("structural artifacts and diagrams", () => {
+  it("detects structural manifests and excludes ignored files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-artifacts-"));
+    try {
+      await mkdir(join(root, "packages", "core"), { recursive: true });
+      await mkdir(join(root, "ignored"), { recursive: true });
+      await writeFile(
+        join(root, "package.json"),
+        JSON.stringify({ name: "root", workspaces: ["packages/*"] }),
+      );
+      await writeFile(join(root, "packages", "core", "package.json"), '{"name":"@demo/core"}');
+      await writeFile(join(root, "ignored", "schema.prisma"), "model Ignored {\n id Int\n}");
+
+      const artifacts = await detectArtifacts(root, ["ignored/**"]);
+      expect(artifacts.map(({ kind, relPath }) => [kind, relPath])).toEqual([
+        ["workspace-manifest", "package.json"],
+        ["package-manifest", "packages/core/package.json"],
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("generates internal workspace dependencies and clickable README links", () => {
+    const graph = generateWorkspaceDependencyGraph(
+      [
+        {
+          kind: "workspace-manifest",
+          relPath: "package.json",
+          content: '{"name":"root","workspaces":["packages/*"]}',
+        },
+        {
+          kind: "package-manifest",
+          relPath: "packages/core/package.json",
+          content: '{"name":"@demo/core"}',
+        },
+        {
+          kind: "package-manifest",
+          relPath: "packages/cli/package.json",
+          content: '{"name":"@demo/cli","dependencies":{"@demo/core":"workspace:*"}}',
+        },
+      ],
+      new Map([
+        ["packages/core", "/packages/core/"],
+        ["packages/cli", "/packages/cli/"],
+      ]),
+    );
+
+    expect(graph.nodes.map(({ label }) => label)).toEqual(["@demo/cli", "@demo/core"]);
+    expect(graph.edges).toHaveLength(1);
+    expect(graph.links).toContainEqual({
+      nodeId: "n__demo_core",
+      url: "/packages/core/",
+      title: "Open @demo/core README",
+    });
+    expect(renderDiagramMarkdown("Workspace", graph)).toContain(
+      'click n__demo_core "/packages/core/"',
+    );
+  });
+
+  it("generates entity relationships from Prisma and SQL schemas", () => {
+    const graph = generateEntityRelationshipGraph([
+      {
+        kind: "prisma-schema",
+        relPath: "schema.prisma",
+        content: `model User {
+ id Int @id
+ posts Post[]
+}
+model Post {
+ id Int @id
+ author User @relation(fields: [authorId], references: [id])
+}`,
+      },
+      {
+        kind: "sql-schema",
+        relPath: "schema.sql",
+        content: `CREATE TABLE account (id INT PRIMARY KEY);
+CREATE TABLE invoice (account_id INT REFERENCES account(id));`,
+      },
+    ]);
+
+    expect(graph.nodes.map(({ label }) => label).sort()).toEqual([
+      "Post",
+      "User",
+      "account",
+      "invoice",
+    ]);
+    expect(graph.edges).toHaveLength(3);
+  });
+
+  it("generates service and repository maps in the shared graph format", () => {
+    const graph = generateServiceTopologyGraph([
+      {
+        kind: "docker-compose",
+        relPath: "docker-compose.yml",
+        content: `services:
+  api:
+    depends_on:
+      - db
+    ports:
+      - "8080:80"
+  db:
+    image: postgres
+`,
+      },
+    ]);
+    expect(graph.nodes.map(({ label }) => label)).toEqual(["api (8080:80)", "db"]);
+    expect(graph.edges).toHaveLength(1);
+
+    const repositories = generateRepositoryGraph([
+      { name: "docs", mount: "/docs" },
+      { name: "api", mount: "/api" },
+    ]);
+    expect(repositories.nodes.map(({ label }) => label)).toEqual(["docs (/docs)", "api (/api)"]);
+    expect(repositories.links.map(({ url }) => url)).toEqual(["/docs", "/api"]);
+  });
+
+  it("handles pnpm and Cargo workspace dependencies", () => {
+    const graph = generateWorkspaceDependencyGraph([
+      {
+        kind: "pnpm-workspace",
+        relPath: "pnpm-workspace.yaml",
+        content: "packages:\n  - packages/*\n",
+      },
+      {
+        kind: "package-manifest",
+        relPath: "packages/core/package.json",
+        content: '{"name":"@demo/core"}',
+      },
+      {
+        kind: "package-manifest",
+        relPath: "packages/web/package.json",
+        content: '{"name":"@demo/web","devDependencies":{"@demo/core":"workspace:*"}}',
+      },
+      {
+        kind: "cargo-manifest",
+        relPath: "Cargo.toml",
+        content: '[workspace]\nmembers = ["crates/*"]\n',
+      },
+      {
+        kind: "cargo-manifest",
+        relPath: "crates/app/Cargo.toml",
+        content: '[package]\nname = "demo-app"\n[dependencies]\ndemo-core = { path = "../core" }\n',
+      },
+      {
+        kind: "cargo-manifest",
+        relPath: "crates/core/Cargo.toml",
+        content: '[package]\nname = "demo-core"\n',
+      },
+    ]);
+
+    expect(graph.nodes.map(({ label }) => label).sort()).toEqual([
+      "@demo/core",
+      "@demo/web",
+      "demo-app",
+      "demo-core",
+    ]);
+    expect(graph.edges).toHaveLength(2);
+  });
+
+  it("parses inline compose lists and mapping depends_on entries", () => {
+    const graph = generateServiceTopologyGraph([
+      {
+        kind: "docker-compose",
+        relPath: "docker-compose.yml",
+        content: `services:
+  api:
+    image: app
+    ports: ["8080:80", "127.0.0.1:8443:443"]
+    depends_on:
+      - db
+      - cache
+  db:
+    image: postgres
+  cache:
+    image: redis
+    depends_on:
+      db:
+        condition: service_healthy
+`,
+      },
+    ]);
+
+    expect(graph.nodes.map(({ label }) => label)).toEqual([
+      "api (8080:80, 8443:443)",
+      "cache",
+      "db",
+    ]);
+    expect(graph.edges).toHaveLength(3);
+  });
+
+  it("renders MDX diagrams as linked React SVG and stages them", async () => {
+    const graph = generateWorkspaceDependencyGraph(
+      [
+        {
+          kind: "workspace-manifest",
+          relPath: "package.json",
+          content: '{"name":"root","workspaces":["packages/*"]}',
+        },
+        {
+          kind: "package-manifest",
+          relPath: "packages/core/package.json",
+          content: '{"name":"@demo/<core>"}',
+        },
+        {
+          kind: "package-manifest",
+          relPath: "packages/cli/package.json",
+          content: '{"name":"@demo/cli","dependencies":{"@demo/<core>":"workspace:*"}}',
+        },
+      ],
+      new Map([["packages/core", "/packages/core/"]]),
+    );
+    const mdx = renderDiagramMdx("Workspace & Dependencies", graph);
+
+    expect(mdx).toContain("# Workspace & Dependencies");
+    expect(mdx).toContain("<svg");
+    expect(mdx).toContain('href="/packages/core/"');
+    expect(mdx).toContain("@demo/&lt;core&gt;");
+    expect(mdx).toContain("markerEnd");
+
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-diagram-mdx-"));
+    try {
+      await stageRspress(siteDir, {
+        title: "Demo Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [
+          {
+            sourceName: "architecture",
+            mount: "/architecture",
+            relPath: "workspace-deps.md",
+            title: "Workspace Dependencies",
+            content: mdx,
+          },
+        ],
+      });
+
+      const staged = await readFile(join(siteDir, "docs/architecture/workspace-deps.md"), "utf8");
+      expect(staged).toContain("<svg");
+      expect(staged).toContain("Workspace & Dependencies");
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
+  });
+});
