@@ -767,7 +767,9 @@ program
               console.log(
                 `\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(preview.url)}`,
               );
-              console.log(`  ${chalk.dim("Press Ctrl+C to stop the preview.")}\n`);
+              console.log(
+                `  ${chalk.dim("Press Ctrl+C or close this terminal to stop the preview.")}\n`,
+              );
               void openInBrowser(preview.url).catch((error: unknown) => {
                 console.error(
                   `Could not open the static preview in a browser: ${error instanceof Error ? error.message : String(error)}`,
