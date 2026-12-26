@@ -14,6 +14,9 @@ export interface RspressPage extends ScannedDocument {
   sourceName: string;
   mount: string;
   title: string;
+  sourceUrl?: string;
+  sourceRef?: string;
+  sourceSubdir?: string;
 }
 
 export interface RspressSite {
@@ -124,36 +127,157 @@ function rewriteLinksOutsideInlineCode(line: string, page: RspressPage): string 
     .join("");
 }
 
+function remoteBlobUrl(page: RspressPage, repositoryPath: string): string | undefined {
+  if (!page.sourceUrl || !page.sourceRef) return undefined;
+  const ref = page.sourceRef === "HEAD" ? "main" : page.sourceRef;
+  let url = page.sourceUrl.trim();
+  if (/^git@([^:]+):(.+)$/.test(url)) {
+    const match = url.match(/^git@([^:]+):(.+)$/);
+    if (match) url = `https://${match[1]}/${match[2]}`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  parsed.username = "";
+  parsed.password = "";
+  parsed.search = "";
+  parsed.hash = "";
+  let base = parsed
+    .toString()
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "");
+  const path = repositoryPath.replace(/^\/+/, "");
+
+  if (/github\.com$/i.test(parsed.hostname)) {
+    return `${base}/blob/${encodeURIComponent(ref)}/${path}`;
+  }
+  if (/gitlab/i.test(parsed.hostname) || /\/-\/?/.test(parsed.pathname)) {
+    return `${base}/-/blob/${encodeURIComponent(ref)}/${path}`;
+  }
+  if (/visualstudio\.com$/i.test(parsed.hostname) || /dev\.azure\.com$/i.test(parsed.hostname)) {
+    const query = new URLSearchParams({ path: `/${path}`, version: `GB${ref}` });
+    return `${base}?${query.toString()}`;
+  }
+  return `${base}/blob/${encodeURIComponent(ref)}/${path}`;
+}
+
+function rewriteProviderLinks(line: string, page: RspressPage): string {
+  return line.replace(
+    /(!?\[[^\]]*\]\()([^)]+)(\))/g,
+    (match, prefix: string, destination: string, suffix: string) => {
+      const [target, ...fragmentParts] = destination.split("#");
+      if (
+        !target ||
+        target.startsWith("/") ||
+        target.startsWith("//") ||
+        /^[a-z][a-z\d+.-]*:/i.test(target)
+      ) {
+        return match;
+      }
+      const targetPath = target.split(/[?#]/, 1)[0] ?? "";
+      const decodedTarget = decodeURIComponent(targetPath).replaceAll("\\", "/");
+      const resolved = posix.normalize(posix.join(posix.dirname(page.relPath), decodedTarget));
+      const insideMarkdownTree =
+        resolved !== ".." &&
+        !resolved.startsWith("../") &&
+        (/\.mdx?$/i.test(targetPath) || targetPath === "");
+      if (insideMarkdownTree) return match;
+
+      const subdir = (page.sourceSubdir ?? ".").replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+      const repoPath =
+        subdir && subdir !== "."
+          ? posix.normalize(posix.join(subdir, posix.dirname(page.relPath), decodedTarget))
+          : posix.normalize(posix.join(posix.dirname(page.relPath), decodedTarget));
+      const remote = remoteBlobUrl(page, repoPath);
+      if (!remote) return match;
+      return `${prefix}${remote}${fragmentParts.length > 0 ? `#${fragmentParts.join("#")}` : ""}${suffix}`;
+    },
+  );
+}
+
+function normalizeMarkdownAlerts(line: string): string {
+  return line.replace(
+    /^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i,
+    (_match, kind: string) => {
+      const container = kind.toUpperCase();
+      if (container === "WARNING" || container === "CAUTION") return ":::warning";
+      if (container === "IMPORTANT") return ":::info";
+      return ":::tip";
+    },
+  );
+}
+
+function normalizeMarkdownAlertBlocks(content: string): string {
+  return content.replace(
+    /^>[ \t]*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n((?:^[ \t]*>.*(?:\r?\n|$))+)/gim,
+    (_match, kind: string, body: string) => {
+      const container =
+        kind.toUpperCase() === "WARNING" || kind.toUpperCase() === "CAUTION"
+          ? "warning"
+          : kind.toUpperCase() === "IMPORTANT"
+            ? "info"
+            : "tip";
+      const normalizedBody = body
+        .replace(/^[ \t]*>[ \t]?/gm, "")
+        .replace(/\r?\n$/, "")
+        .replace(/^\r?\n/, "");
+      return `:::${container}\n${normalizedBody}\n:::\n`;
+    },
+  );
+}
+
 function rewriteReadmeLinks(content: string, page: RspressPage): string {
-  const lines = content.split(/(\r?\n)/);
+  const normalized = normalizeMarkdownAlertBlocks(content);
+  const lines = normalized.split(/(\r?\n)/);
   let inFence = false;
 
-  return lines
+  const rewritten = lines
     .map((line) => {
+      if (/^\r?\n?$/.test(line)) return line;
       if (/^\s*(```|~~~)/.test(line)) {
         inFence = !inFence;
         return line;
       }
       if (inFence) return line;
-      return rewriteLinksOutsideInlineCode(line, page);
+      if (/^\s*\[\[_TOC_\]\]\s*$/i.test(line)) return "";
+      return rewriteProviderLinks(rewriteLinksOutsideInlineCode(line, page), page);
     })
     .join("");
+  return rewritten;
 }
 
-function normalizeScalarFrontmatter(content: string, filePath: string): string {
-  const parsedFrontmatter: unknown = loadFrontMatter(
-    content,
-    filePath,
-    dirname(filePath),
-  ).frontmatter;
-  if (typeof parsedFrontmatter !== "string") return content;
-
+function sanitizeFrontmatter(content: string, filePath: string): string {
   const block = content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!block) return content;
-
   const newline = block[0].includes("\r\n") ? "\r\n" : "\n";
-  const normalized = `---${newline}title: ${JSON.stringify(parsedFrontmatter)}${newline}---${newline}`;
-  return content.replace(block[0], normalized);
+  let parsedFrontmatter: unknown;
+  try {
+    parsedFrontmatter = loadFrontMatter(content, filePath, dirname(filePath)).frontmatter;
+  } catch {
+    return content.replace(block[0], "");
+  }
+
+  if (typeof parsedFrontmatter === "string") {
+    return content.replace(
+      block[0],
+      `---${newline}title: ${JSON.stringify(parsedFrontmatter)}${newline}---${newline}`,
+    );
+  }
+  if (parsedFrontmatter && typeof parsedFrontmatter === "object") {
+    const metadata = parsedFrontmatter as Record<string, unknown>;
+    const kept: string[] = [];
+    for (const key of ["title", "description"]) {
+      if (metadata[key] !== undefined) {
+        kept.push(`${key}: ${JSON.stringify(metadata[key])}`);
+      }
+    }
+    if (kept.length === 0) return content.replace(block[0], "");
+    return content.replace(block[0], `---${newline}${kept.join(newline)}${newline}---${newline}`);
+  }
+  return content.replace(block[0], "");
 }
 
 function normalizeCodeFenceLanguages(content: string): string {
@@ -815,7 +939,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     const relativePath = `docs/${stagedPath(page)}`;
     const destination = join(siteDir, relativePath);
     const content = normalizeAssetReferences(
-      normalizeCodeFenceLanguages(normalizeScalarFrontmatter(page.content, destination)),
+      normalizeCodeFenceLanguages(sanitizeFrontmatter(page.content, destination)),
       stagingSite,
       page,
       compatibilityImports,

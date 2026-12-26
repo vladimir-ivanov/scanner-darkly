@@ -31,13 +31,58 @@ function hasControlCharacter(value: string): boolean {
   });
 }
 
-async function runGit(args: string[], cwd?: string): Promise<string> {
+export function normalizeGitUrl(url: string): string {
+  if (/^git@[^/:]+:.+/.test(url)) {
+    const [hostAndUser, ...pathParts] = url.split(":");
+    const host = (hostAndUser ?? "").replace(/^git@/i, "").toLowerCase();
+    const path = pathParts
+      .join(":")
+      .replace(/\/+$/, "")
+      .replace(/\.git$/i, "");
+    return `git@${host}:${path}`;
+  }
+
+  const parsed = new URL(url);
+  parsed.username = "";
+  parsed.password = "";
+  parsed.hostname = parsed.hostname.toLowerCase();
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "").replace(/\.git$/i, "");
+  parsed.search = "";
+  parsed.hash = "";
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+function cacheSlug(url: string): string {
+  const name = url
+    .replace(/^.*[/:]/, "")
+    .replace(/\.git$/i, "")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return name || "repository";
+}
+
+async function runGit(args: string[], cwd?: string, nonInteractive = true): Promise<string> {
   try {
     const { stdout } = await execFile("git", args, {
       ...(cwd ? { cwd } : {}),
       encoding: "utf8",
       maxBuffer: 10 * 1024 * 1024,
       timeout: 600_000,
+      env: {
+        ...process.env,
+        ...(nonInteractive ? { GIT_TERMINAL_PROMPT: "0" } : {}),
+        ...(process.env.DARKLY_GIT_TOKEN
+          ? {
+              GIT_HTTP_EXTRAHEADER: [
+                process.env.GIT_HTTP_EXTRAHEADER,
+                `Authorization: Bearer ${process.env.DARKLY_GIT_TOKEN}`,
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            }
+          : {}),
+      },
     });
     return stdout.trim();
   } catch (error) {
@@ -56,14 +101,19 @@ export async function resolveGitSource(
   ref: string,
   sourcesCacheDir: string,
   refresh = true,
+  subdir = ".",
+  nonInteractive = true,
 ): Promise<string> {
   validateGitUrl(url);
   if (!ref || ref.startsWith("-") || hasControlCharacter(ref)) {
     throw new Error(`Invalid Git ref "${ref}".`);
   }
 
-  const cacheKey = createHash("sha256").update(`${url}\0${ref}`).digest("hex");
-  const checkoutDir = join(sourcesCacheDir, cacheKey);
+  const normalizedUrl = normalizeGitUrl(url);
+  const cacheKey = createHash("sha256").update(`${normalizedUrl}\0${ref}`).digest("hex");
+  const checkoutDir = join(sourcesCacheDir, `${cacheSlug(normalizedUrl)}-${cacheKey.slice(0, 12)}`);
+  const rawSha = /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(ref);
+  const sparseSubdir = subdir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
   let exists = false;
   let needsFetch = refresh;
   try {
@@ -75,16 +125,20 @@ export async function resolveGitSource(
   if (!exists) {
     needsFetch = true;
     await mkdir(sourcesCacheDir, { recursive: true });
-    await runGit([
-      "clone",
-      "--filter=blob:none",
-      "--no-checkout",
-      "--no-tags",
-      "--depth=1",
-      "--",
-      url,
-      checkoutDir,
-    ]);
+    await runGit(
+      [
+        "clone",
+        "--filter=blob:none",
+        "--no-checkout",
+        "--no-tags",
+        ...(rawSha ? [] : ["--depth=1"]),
+        "--",
+        url,
+        checkoutDir,
+      ],
+      undefined,
+      nonInteractive,
+    );
   } else {
     const valid = await runGit(["rev-parse", "--is-inside-work-tree"], checkoutDir).then(
       (result) => result === "true",
@@ -94,22 +148,38 @@ export async function resolveGitSource(
       needsFetch = true;
       await rm(checkoutDir, { recursive: true, force: true });
       await mkdir(sourcesCacheDir, { recursive: true });
-      await runGit([
-        "clone",
-        "--filter=blob:none",
-        "--no-checkout",
-        "--no-tags",
-        "--depth=1",
-        "--",
-        url,
-        checkoutDir,
-      ]);
+      await runGit(
+        [
+          "clone",
+          "--filter=blob:none",
+          "--no-checkout",
+          "--no-tags",
+          ...(rawSha ? [] : ["--depth=1"]),
+          "--",
+          url,
+          checkoutDir,
+        ],
+        undefined,
+        nonInteractive,
+      );
     }
   }
 
   if (needsFetch) {
-    await runGit(["fetch", "--depth=1", "origin", ref], checkoutDir);
-    await runGit(["checkout", "--force", "--detach", "FETCH_HEAD"], checkoutDir);
+    await runGit(
+      ["fetch", ...(rawSha ? [] : ["--depth=1"]), "origin", ref],
+      checkoutDir,
+      nonInteractive,
+    );
+    await runGit(["checkout", "--force", "--detach", "FETCH_HEAD"], checkoutDir, nonInteractive);
+  }
+
+  if (sparseSubdir && sparseSubdir !== ".") {
+    await runGit(
+      ["sparse-checkout", "set", "--cone", "--", sparseSubdir],
+      checkoutDir,
+      nonInteractive,
+    );
   }
 
   return checkoutDir;

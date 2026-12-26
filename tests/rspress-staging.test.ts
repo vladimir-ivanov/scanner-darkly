@@ -180,6 +180,66 @@ describe("Rspress staging", () => {
     }
   });
 
+  it("normalizes provider alerts, ADO TOC markers, and frontmatter", async () => {
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-markup-"));
+    try {
+      await stageRspress(siteDir, {
+        title: "Demo Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [
+          {
+            ...page(
+              "guide.md",
+              "---\nlayout: post\npermalink: /old\ntitle: Safe title\ndescription: Safe description\n---\n\n[[_TOC_]]\n\n> [!NOTE]\n> Keep this content.\n\n> [!CAUTION]\n> Dangerous content.\n",
+            ),
+            sourceUrl: "https://github.com/acme/widgets.git",
+            sourceRef: "main",
+            sourceSubdir: "docs",
+          },
+        ],
+      });
+
+      const content = await readFile(join(siteDir, "docs/demo/guide.md"), "utf8");
+      expect(content).toContain('title: "Safe title"');
+      expect(content).toContain('description: "Safe description"');
+      expect(content).not.toContain("layout:");
+      expect(content).not.toContain("[[_TOC_]]");
+      expect(content).toContain(":::tip\nKeep this content.\n:::");
+      expect(content).toContain(":::warning\nDangerous content.\n:::");
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rewrites provider-relative source links to remote blob URLs", async () => {
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-links-"));
+    try {
+      await stageRspress(siteDir, {
+        title: "Demo Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [
+          {
+            ...page("guide/topic.md", "[Source](../../src/index.ts)\n\n[Config](../config.toml)\n"),
+            sourceUrl: "https://dev.azure.com/acme/project/_git/widgets",
+            sourceRef: "release",
+            sourceSubdir: "docs",
+          },
+        ],
+      });
+
+      const content = await readFile(join(siteDir, "docs/demo/guide/topic.md"), "utf8");
+      expect(content).toContain("path=%2Fsrc%2Findex.ts");
+      expect(content).toContain("version=GBrelease");
+      expect(content).toContain("path=%2Fdocs%2Fconfig.toml");
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
+  });
+
   it("normalizes code-fence annotations for Rspress highlighting", async () => {
     const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-"));
     try {

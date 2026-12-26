@@ -1,11 +1,12 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, mkdir, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { resolveGitSource } from "../packages/cli/src/git-source.js";
+import { normalizeGitUrl } from "../packages/cli/src/git-source.js";
 
 const execFile = promisify(execFileCallback);
 const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
@@ -26,6 +27,33 @@ async function commitAll(repo: string, message: string): Promise<void> {
 }
 
 describe("Git source checkout", () => {
+  it("normalizes remote URLs and caches sparse subdirectories", async () => {
+    expect(normalizeGitUrl("https://user:token@GitHub.com/Org/Repo.git/")).toBe(
+      "https://github.com/Org/Repo",
+    );
+
+    const root = await mkdtemp(join(tmpdir(), "darkly-git-sparse-"));
+    const repo = join(root, "repository");
+    const cache = join(root, "cache");
+    try {
+      await execFile("git", ["init", "--initial-branch=main", repo]);
+      await mkdir(join(repo, "docs"), { recursive: true });
+      await mkdir(join(repo, "src"), { recursive: true });
+      await writeFile(join(repo, "docs", "README.md"), "# Docs\n");
+      await writeFile(join(repo, "src", "index.ts"), "export {};\n");
+      await commitAll(repo, "add docs and source");
+
+      const sourceUrl = pathToFileURL(repo).href;
+      const checkout = await resolveGitSource(sourceUrl, "main", cache, true, "docs");
+      expect(await readFile(join(checkout, "docs", "README.md"), "utf8")).toContain("# Docs");
+      await expect(stat(join(checkout, "src"))).rejects.toThrow();
+      await expect(stat(join(cache))).resolves.toBeDefined();
+      expect((await readdir(cache))[0]).toMatch(/repository-[a-f\d]{12}/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("caches a shallow checkout and refreshes the selected ref", async () => {
     const root = await mkdtemp(join(tmpdir(), "darkly-git-source-"));
     const repo = join(root, "repository");

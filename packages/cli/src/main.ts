@@ -307,7 +307,8 @@ program
     styleSubcommandText: (text) => chalk.green(text),
     styleSubcommandDescription: (text) => chalk.dim(text),
   })
-  .option("--timings", "print per-stage timings (available in a later milestone)");
+  .option("--timings", "print per-stage timings (available in a later milestone)")
+  .option("--non-interactive", "disable Git credential prompts");
 
 program.addHelpText(
   "before",
@@ -322,6 +323,7 @@ async function prepareSite(
   minReadmeWords = 0,
   outDir?: string,
   additionalExcludes: string[] = [],
+  nonInteractive = program.opts().nonInteractive === true || process.env.CI === "true",
 ) {
   const absoluteConfigPath = resolve(configPath);
   const config = await loadConfig(absoluteConfigPath);
@@ -347,6 +349,8 @@ async function prepareSite(
           source.ref,
           resolve(configDirectory, config.cache_dir, "sources"),
           refreshGitSources,
+          source.subdir,
+          nonInteractive,
         );
       } catch (error) {
         throw new Error(
@@ -380,6 +384,9 @@ async function prepareSite(
       sourceName: source.name,
       mount: source.mount,
       title: inferPageTitle(document.content, document.relPath),
+      ...(source.url ? { sourceUrl: source.url } : {}),
+      sourceRef: source.ref,
+      sourceSubdir: source.subdir,
     }));
     if (config.viewer.target === "rspress") {
       const collectedAssets = await collectRspressAssets(root, source.name, sourcePages);
@@ -654,6 +661,9 @@ program
           mount: string;
           relPath: string;
           content: string;
+          sourceUrl?: string;
+          sourceRef?: string;
+          sourceSubdir?: string;
         }> = [];
         for (const configuredSource of selectedSources) {
           if (!configuredSource.url && !configuredSource.path) {
@@ -668,6 +678,8 @@ program
               configuredSource.ref,
               resolve(configDirectory, config.cache_dir, "sources"),
               true,
+              configuredSource.subdir,
+              program.opts().nonInteractive === true || process.env.CI === "true",
             );
           } else {
             sourceRoot = resolve(configDirectory, configuredSource.path ?? "");
@@ -695,6 +707,9 @@ program
               mount: configuredSource.mount,
               relPath: document.relPath,
               content: document.content,
+              ...(configuredSource.url ? { sourceUrl: configuredSource.url } : {}),
+              sourceRef: configuredSource.ref,
+              sourceSubdir: configuredSource.subdir,
             });
           }
         }
