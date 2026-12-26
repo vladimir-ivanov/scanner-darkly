@@ -44,8 +44,8 @@ Once this repository is public, you can run the CLI directly from GitHub
 without publishing it to npm:
 
 ```sh
-npx --yes github:vladimirivanov/scanner-darkly#main --help
-npx --yes github:vladimirivanov/scanner-darkly#main build --source https://github.com/biomejs/biome --ref main
+npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly --help
+npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --source https://github.com/biomejs/biome --ref main
 ```
 
 This installs the repository's root `darkly` binary and builds its bundled
