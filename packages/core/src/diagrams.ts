@@ -37,6 +37,12 @@ function graphNodeId(value: string): string {
   return `n_${value.replaceAll(/[^a-zA-Z0-9_]/g, "_")}`;
 }
 
+function workspacePatternWithRoot(root: string, pattern: string): string {
+  const negated = pattern.startsWith("!");
+  const value = negated ? pattern.slice(1) : pattern;
+  return `${negated ? "!" : ""}${root ? `${root}/` : ""}${value}`;
+}
+
 function workspacePatterns(artifacts: StructuralArtifact[]): string[] {
   const patterns: string[] = [];
   for (const artifact of artifacts) {
@@ -50,7 +56,7 @@ function workspacePatterns(artifacts: StructuralArtifact[]): string[] {
           : manifest.workspaces?.packages;
         if (workspaces) {
           const root = artifact.relPath.split("/").slice(0, -1).join("/");
-          patterns.push(...workspaces.map((pattern) => `${root ? `${root}/` : ""}${pattern}`));
+          patterns.push(...workspaces.map((pattern) => workspacePatternWithRoot(root, pattern)));
         }
       } catch {
         continue;
@@ -60,26 +66,55 @@ function workspacePatterns(artifacts: StructuralArtifact[]): string[] {
       const root = artifact.relPath.split("/").slice(0, -1).join("/");
       const matches = artifact.content.matchAll(/^\s*-\s*["']?([^"'\r\n]+)["']?\s*$/gm);
       for (const [, pattern] of matches) {
-        if (pattern) patterns.push(`${root ? `${root}/` : ""}${pattern}`);
+        if (pattern) patterns.push(workspacePatternWithRoot(root, pattern));
       }
     }
     if (artifact.kind === "cargo-manifest" && /^\[workspace\]/m.test(artifact.content)) {
       const root = artifact.relPath.split("/").slice(0, -1).join("/");
       const members = artifact.content.match(/members\s*=\s*\[([\s\S]*?)\]/m)?.[1] ?? "";
       for (const [, member] of members.matchAll(/"([^"]+)"/g)) {
-        if (member) patterns.push(`${root ? `${root}/` : ""}${member}`);
+        if (member) patterns.push(workspacePatternWithRoot(root, member));
       }
     }
   }
   return patterns;
 }
 
+function workspacePatternRegex(pattern: string): RegExp {
+  const segments = pattern.split("/");
+  let source = "^";
+  for (const [index, segment] of segments.entries()) {
+    const last = index === segments.length - 1;
+    if (segment === "**") {
+      source += last ? ".*" : "(?:.*/)?";
+    } else {
+      source += segment
+        .split("*")
+        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join("[^/]*");
+      if (!last) source += "/";
+    }
+  }
+  return new RegExp(`${source}$`);
+}
+
 function pathMatchesWorkspace(path: string, patterns: string[]): boolean {
+  if (patterns.length === 0) return true;
   const packageDir = path.split("/").slice(0, -1).join("/");
-  return patterns.some((pattern) => {
-    const normalized = pattern.replace(/\/\*+$/, "").replace(/\/$/, "");
-    return packageDir === normalized || packageDir.startsWith(`${normalized}/`);
-  });
+  let matched = false;
+  for (const pattern of patterns) {
+    const normalized = pattern
+      .replaceAll("\\", "/")
+      .replace(/^(?:\.\/)+/, "")
+      .replace(/\/+$/, "");
+    const negated = normalized.startsWith("!");
+    const candidate = (negated ? normalized.slice(1) : normalized).replace(/^(?:\.\/)+/, "");
+    if (!candidate) continue;
+    const matches =
+      candidate === "." ? packageDir === "" : workspacePatternRegex(candidate).test(packageDir);
+    if (matches) matched = !negated;
+  }
+  return matched;
 }
 
 function packageName(content: string, kind: StructuralArtifact["kind"]): string | undefined {
@@ -133,7 +168,7 @@ export function generateWorkspaceDependencyGraph(
       (artifact.kind === "workspace-manifest" ||
         artifact.kind === "package-manifest" ||
         artifact.kind === "cargo-manifest") &&
-      (patterns.length === 0 || pathMatchesWorkspace(artifact.relPath, patterns)),
+      pathMatchesWorkspace(artifact.relPath, patterns),
   );
   const packages = manifests
     .map((artifact) => ({
@@ -171,6 +206,30 @@ export function generateRepositoryGraph(sources: DiagramSource[]): DiagramGraph 
   return graph;
 }
 
+function sqlTableName(identifier: string): string {
+  return (
+    identifier
+      .replaceAll(/["'`[\]]/g, "")
+      .split(".")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .at(-1) ?? identifier.trim()
+  );
+}
+
+function addSqlRelationships(
+  table: string,
+  body: string,
+  tables: Set<string>,
+  relationships: Array<{ from: string; to: string; label?: string }>,
+): void {
+  tables.add(table);
+  for (const [, referenced] of body.matchAll(/\breferences\s+([\w.$"'`[\]]+)/gi)) {
+    if (!referenced) continue;
+    relationships.push({ from: table, to: sqlTableName(referenced) });
+  }
+}
+
 export function generateEntityRelationshipGraph(artifacts: StructuralArtifact[]): DiagramGraph {
   const graph = emptyGraph();
   const tables = new Set<string>();
@@ -187,26 +246,25 @@ export function generateEntityRelationshipGraph(artifacts: StructuralArtifact[])
       for (const model of modelNames) tables.add(model);
       for (const [, modelName, body] of models) {
         if (!modelName || !body) continue;
-        for (const [, , target] of body.matchAll(/^\s*(\w+)\s+([A-Z]\w*)(?:\[\]|\?)?(?:\s|$)/gm)) {
+        for (const [, , target] of body.matchAll(
+          /^\s*(\w+)\s+([A-Za-z_]\w*)(?:\[\]|\?)?(?:\s|$)/gm,
+        )) {
           if (target && modelNames.has(target)) relationships.push({ from: modelName, to: target });
         }
       }
     }
     if (artifact.kind === "sql-schema") {
       for (const [, rawTable, body] of artifact.content.matchAll(
-        /create\s+table\s+(?:if\s+not\s+exists\s+)?["'`]?([\w.]+)["'`]?\s*\(([\s\S]*?)\)\s*;/gi,
+        /create\s+table\s+(?:if\s+not\s+exists\s+)?([\w.$"'`[\]]+)\s*\(([\s\S]*?)\)\s*;/gi,
       )) {
         if (!rawTable || !body) continue;
-        const table = rawTable.split(".").at(-1) ?? rawTable;
-        tables.add(table);
-        for (const [, referenced] of body.matchAll(/\breferences\s+["'`]?([\w.]+)["'`]?/gi)) {
-          if (referenced) {
-            relationships.push({
-              from: table,
-              to: referenced.split(".").at(-1) ?? referenced,
-            });
-          }
-        }
+        addSqlRelationships(sqlTableName(rawTable), body, tables, relationships);
+      }
+      for (const [, rawTable, body] of artifact.content.matchAll(
+        /alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.$"'`[\]]+)\s+([\s\S]*?);/gi,
+      )) {
+        if (!rawTable || !body) continue;
+        addSqlRelationships(sqlTableName(rawTable), body, tables, relationships);
       }
     }
   }
@@ -299,11 +357,11 @@ export function generateServiceTopologyGraph(artifacts: StructuralArtifact[]): D
         property = propertyMatch[1];
         propertyIndent = indent;
         itemIndent = undefined;
-        const value = propertyMatch[2] ?? "";
-        if (property === "depends_on" && value.trim().startsWith("[")) {
+        const value = (propertyMatch[2] ?? "").replace(/\s+#.*$/, "").trim();
+        if (property === "depends_on" && value.startsWith("[")) {
           for (const dependency of inlineYamlList(value)) service.dependsOn.add(dependency);
         }
-        if (property === "ports" && value.trim().startsWith("[")) {
+        if (property === "ports" && value.startsWith("[")) {
           for (const rawPort of inlineYamlList(value)) {
             const port = composePort(rawPort);
             if (port && !service.ports.includes(port)) service.ports.push(port);

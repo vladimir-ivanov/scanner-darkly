@@ -63,11 +63,20 @@ function kindForPath(path: string, content: string): ArtifactKind | undefined {
   return undefined;
 }
 
+const artifactDefaultExcludes = [
+  "**/.git/**",
+  "**/.darkly/**",
+  "**/node_modules/**",
+  "**/dist/**",
+  "**/target/**",
+  "**/vendor/**",
+];
+
 export class ArtifactDetector {
   async detect(root: string, exclude: string[] = []): Promise<StructuralArtifact[]> {
     const paths = await glob(artifactPatterns, {
       cwd: root,
-      ignore: exclude,
+      ignore: [...artifactDefaultExcludes, ...exclude],
       onlyFiles: true,
       dot: false,
       followSymbolicLinks: false,

@@ -21,12 +21,14 @@ describe("structural artifacts and diagrams", () => {
     try {
       await mkdir(join(root, "packages", "core"), { recursive: true });
       await mkdir(join(root, "ignored"), { recursive: true });
+      await mkdir(join(root, "dist"), { recursive: true });
       await writeFile(
         join(root, "package.json"),
         JSON.stringify({ name: "root", workspaces: ["packages/*"] }),
       );
       await writeFile(join(root, "packages", "core", "package.json"), '{"name":"@demo/core"}');
       await writeFile(join(root, "ignored", "schema.prisma"), "model Ignored {\n id Int\n}");
+      await writeFile(join(root, "dist", "package.json"), JSON.stringify({ name: "built-output" }));
 
       const artifacts = await detectArtifacts(root, ["ignored/**"]);
       expect(artifacts.map(({ kind, relPath }) => [kind, relPath])).toEqual([
@@ -87,13 +89,20 @@ describe("structural artifacts and diagrams", () => {
 model Post {
  id Int @id
  author User @relation(fields: [authorId], references: [id])
+}
+model audit_log {
+ id Int @id
+ user User?
 }`,
       },
       {
         kind: "sql-schema",
         relPath: "schema.sql",
-        content: `CREATE TABLE account (id INT PRIMARY KEY);
-CREATE TABLE invoice (account_id INT REFERENCES account(id));`,
+        content: `CREATE TABLE public.account (id INT PRIMARY KEY);
+CREATE TABLE "public"."invoice" (account_id INT REFERENCES "public"."account"(id));
+CREATE TABLE public.payment (id INT PRIMARY KEY);
+ALTER TABLE ONLY public.invoice
+  ADD CONSTRAINT invoice_payment_fk FOREIGN KEY (payment_id) REFERENCES public.payment(id);`,
       },
     ]);
 
@@ -101,9 +110,11 @@ CREATE TABLE invoice (account_id INT REFERENCES account(id));`,
       "Post",
       "User",
       "account",
+      "audit_log",
       "invoice",
+      "payment",
     ]);
-    expect(graph.edges).toHaveLength(3);
+    expect(graph.edges).toHaveLength(5);
   });
 
   it("generates service and repository maps in the shared graph format", () => {
@@ -184,10 +195,8 @@ CREATE TABLE invoice (account_id INT REFERENCES account(id));`,
         content: `services:
   api:
     image: app
-    ports: ["8080:80", "127.0.0.1:8443:443"]
-    depends_on:
-      - db
-      - cache
+    ports: ["8080:80", "127.0.0.1:8443:443"] # public ports
+    depends_on: [db, cache] # start order
   db:
     image: postgres
   cache:
@@ -205,6 +214,39 @@ CREATE TABLE invoice (account_id INT REFERENCES account(id));`,
       "db",
     ]);
     expect(graph.edges).toHaveLength(3);
+  });
+
+  it("respects workspace globs, root prefixes, and negations", () => {
+    const graph = generateWorkspaceDependencyGraph([
+      {
+        kind: "workspace-manifest",
+        relPath: "frontend/package.json",
+        content: '{"name":"root","workspaces":["packages/*","!packages/ignored"]}',
+      },
+      {
+        kind: "package-manifest",
+        relPath: "frontend/packages/core/package.json",
+        content: '{"name":"@demo/core"}',
+      },
+      {
+        kind: "package-manifest",
+        relPath: "frontend/packages/app/package.json",
+        content: '{"name":"@demo/app","dependencies":{"@demo/core":"workspace:*"}}',
+      },
+      {
+        kind: "package-manifest",
+        relPath: "frontend/packages/ignored/package.json",
+        content: '{"name":"@demo/ignored"}',
+      },
+      {
+        kind: "package-manifest",
+        relPath: "frontend/packages/core/fixtures/package.json",
+        content: '{"name":"@demo/fixture"}',
+      },
+    ]);
+
+    expect(graph.nodes.map(({ label }) => label)).toEqual(["@demo/app", "@demo/core"]);
+    expect(graph.edges).toEqual([{ from: "n__demo_app", to: "n__demo_core" }]);
   });
 
   it("renders MDX diagrams as linked React SVG and stages them", async () => {
