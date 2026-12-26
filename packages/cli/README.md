@@ -22,9 +22,11 @@ npm run darkly -- serve --source https://github.com/biomejs/biome --ref main
 By default, `serve` prints the Scanner Darkly banner and local URL after the
 viewer is ready. Add `--verbose` to include Rspress development output; Rspress
 errors are shown in either mode. `build` prints the static output directory,
-containing generated HTML pages and assets. Interactive builds with `--source`
-also start Rspress's production preview server and open it in the browser; pass
-`--no-open` to skip the preview. Add `--verbose` to include Rspress build output.
+containing generated HTML pages and assets. Interactive builds show numbered
+steps with elapsed time. With `--source`, they start a background Rspress
+production preview and open it in the browser, then return when it is ready. The
+preview PID is printed; stop it with `kill <pid>`. Pass `--no-open` to skip the
+preview. Add `--verbose` to include Rspress build output.
 
 The `--source` option overrides sources from the config for that command.
 `--ref` accepts a branch, tag, or commit, and `--subdir` selects a directory

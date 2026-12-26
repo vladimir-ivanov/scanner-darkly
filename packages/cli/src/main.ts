@@ -8,6 +8,7 @@ import {
   runMdBook,
   runRspress,
   scannerDarklyWordmark,
+  startRspressPreview,
   stageMdBook,
   stageRspress,
   type RspressPage,
@@ -22,6 +23,7 @@ import {
 import chalk from "chalk";
 import { Command } from "commander";
 import { openInBrowser } from "./open-browser.js";
+import { startSpinner, withSpinner } from "./spinner.js";
 
 const program = new Command();
 const defaultConfigPath = "darkly.toml";
@@ -493,41 +495,51 @@ program
         }
         const sourceOverride = source ? { url: source, ref, subdir } : undefined;
         const started = Date.now();
-        const { siteDir } = await prepareSite(
-          configPath,
-          sourceOverride,
-          true,
-          validateLinks,
-          minReadmeWords,
+        const spinnerEnabled = process.stderr.isTTY && verbose !== true;
+        const { siteDir } = await withSpinner(
+          "Step 1/2: Scanning and staging documentation",
+          () => prepareSite(configPath, sourceOverride, true, validateLinks, minReadmeWords),
+          spinnerEnabled,
         );
         const config = await loadConfig(resolve(configPath));
         if (config.viewer.target === "mdbook") {
-          await runMdBook(siteDir, "build", config.viewer.mdbook.binary);
+          await withSpinner(
+            "Step 2/2: Building static site",
+            () => runMdBook(siteDir, "build", config.viewer.mdbook.binary),
+            spinnerEnabled,
+          );
         } else {
-          await runRspress(siteDir, "build", { verbose: verbose === true });
+          await withSpinner(
+            "Step 2/2: Building static site",
+            () => runRspress(siteDir, "build", { verbose: verbose === true }),
+            spinnerEnabled,
+          );
           const outputDir = resolve(siteDir, "doc_build");
           console.log();
           console.log(chalk.bold.cyan(scannerDarklyWordmark));
           console.log(chalk.dim("Documentation build complete."));
           console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(outputDir)}\n`);
           if (sourceOverride && open !== false && process.stdout.isTTY) {
-            await runRspress(siteDir, "preview", {
-              onReady: (localUrl) => {
-                const basePath = config.site.base.endsWith("/")
-                  ? config.site.base
-                  : `${config.site.base}/`;
-                const previewUrl = new URL(basePath, localUrl).toString();
-                console.log(chalk.dim("Static preview"));
-                console.log(
-                  `\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(previewUrl)}\n`,
+            const previewSpinner = startSpinner("Starting static preview");
+            try {
+              const preview = await startRspressPreview(siteDir, config.site.base);
+              previewSpinner.succeed();
+              console.log(chalk.dim("Static preview running in the background"));
+              console.log(
+                `\n  ${chalk.green("➜")} ${chalk.dim("Local")} ${chalk.cyan(preview.url)}`,
+              );
+              console.log(
+                `  ${chalk.dim("PID")} ${preview.pid} ${chalk.dim(`(stop with kill ${preview.pid})`)}\n`,
+              );
+              void openInBrowser(preview.url).catch((error: unknown) => {
+                console.error(
+                  `Could not open the static preview in a browser: ${error instanceof Error ? error.message : String(error)}`,
                 );
-                void openInBrowser(previewUrl).catch((error: unknown) => {
-                  console.error(
-                    `Could not open the static preview in a browser: ${error instanceof Error ? error.message : String(error)}`,
-                  );
-                });
-              },
-            });
+              });
+            } catch (error) {
+              previewSpinner.fail();
+              throw error;
+            }
           }
         }
         if (program.opts().timings) {

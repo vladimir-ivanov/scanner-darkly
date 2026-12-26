@@ -3,6 +3,7 @@ import { dirname, join, posix, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
+import { createServer, type AddressInfo } from "node:net";
 import { loadFrontMatter } from "@rspress/shared/node-utils";
 import type { ScannedDocument } from "@darkly/core";
 import { darklyThemeCss } from "./theme.js";
@@ -461,15 +462,119 @@ export interface RspressRunOptions {
   onReady?: (localUrl: string) => void;
 }
 
+export interface RspressPreviewHandle {
+  url: string;
+  pid: number;
+  stop(): Promise<void>;
+}
+
+async function availablePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolvePromise, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolvePromise());
+  });
+  const address = server.address() as AddressInfo;
+  await new Promise<void>((resolvePromise, reject) => {
+    server.close((error) => (error ? reject(error) : resolvePromise()));
+  });
+  return address.port;
+}
+
+export async function startRspressPreview(
+  siteDir: string,
+  basePath = "/",
+): Promise<RspressPreviewHandle> {
+  const port = await availablePort();
+  const origin = `http://127.0.0.1:${port}/`;
+  const normalizedBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
+  const url = new URL(normalizedBase, origin).toString();
+  const child = spawn(
+    process.execPath,
+    [rspressBin, "preview", "--host", "127.0.0.1", "--port", String(port)],
+    { cwd: siteDir, detached: true, stdio: "ignore" },
+  );
+  child.unref();
+
+  await new Promise<void>((resolvePromise, reject) => {
+    let settled = false;
+    const timeout = setTimeout(() => {
+      fail(new Error("Rspress static preview did not become ready within 15 seconds."));
+    }, 15_000);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.off("error", fail);
+      child.off("exit", onExit);
+    };
+    const succeed = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolvePromise();
+    };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      child.kill("SIGTERM");
+      reject(error);
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      fail(
+        new Error(
+          `Rspress static preview exited ${signal ? `from signal ${signal}` : `with code ${code}`}.`,
+        ),
+      );
+    };
+    const probe = () => {
+      if (settled) return;
+      const request = httpGet(url, (response) => {
+        response.resume();
+        succeed();
+      });
+      request.setTimeout(1000, () => request.destroy());
+      request.once("error", () => {
+        if (!settled) {
+          const retry = setTimeout(probe, 100);
+          retry.unref();
+        }
+      });
+    };
+
+    child.once("error", fail);
+    child.once("exit", onExit);
+    probe();
+  });
+
+  if (child.pid === undefined) {
+    child.kill("SIGTERM");
+    throw new Error("Rspress static preview started without a process ID.");
+  }
+
+  return {
+    url,
+    pid: child.pid,
+    stop: () =>
+      new Promise<void>((resolvePromise) => {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          resolvePromise();
+          return;
+        }
+        child.once("exit", () => resolvePromise());
+        child.kill("SIGTERM");
+      }),
+  };
+}
+
 export function runRspress(
   siteDir: string,
-  command: "dev" | "build" | "preview",
+  command: "dev" | "build",
   options: RspressRunOptions = {},
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     const args = [rspressBin, command];
-    const port = options.port ?? (command === "preview" ? 4173 : 3000);
-    if (command !== "build") args.push("--port", String(port));
+    const port = options.port ?? 3000;
+    if (command === "dev") args.push("--port", String(port));
     const showOutput = options.verbose === true;
     const child = spawn(process.execPath, args, {
       cwd: siteDir,
@@ -519,7 +624,7 @@ export function runRspress(
       pendingOutput = lines.pop() ?? "";
       for (const line of lines) {
         const localUrl = line.replace(ansiColorCodes, "").match(/\bLocal:\s+(https?:\/\/\S+)/)?.[1];
-        if (command !== "build" && localUrl) probeServer(localUrl);
+        if (command === "dev" && localUrl) probeServer(localUrl);
         if (!showOutput && /\b(error|failed|fatal|exception)\b/i.test(line)) {
           process.stdout.write(`${line}\n`);
         }
