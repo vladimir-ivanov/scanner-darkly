@@ -198,18 +198,6 @@ function rewriteProviderLinks(line: string, page: RspressPage): string {
   );
 }
 
-function normalizeMarkdownAlerts(line: string): string {
-  return line.replace(
-    /^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i,
-    (_match, kind: string) => {
-      const container = kind.toUpperCase();
-      if (container === "WARNING" || container === "CAUTION") return ":::warning";
-      if (container === "IMPORTANT") return ":::info";
-      return ":::tip";
-    },
-  );
-}
-
 function normalizeMarkdownAlertBlocks(content: string): string {
   return content.replace(
     /^>[ \t]*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*\r?\n((?:^[ \t]*>.*(?:\r?\n|$))+)/gim,
