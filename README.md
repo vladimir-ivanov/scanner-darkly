@@ -1,8 +1,7 @@
 # Scanner Darkly
 
 Scanner Darkly turns Markdown documentation in local or Git sources into a
-navigable docs site. The initial scaffold uses an npm workspace with three
-packages:
+navigable docs site. It is built as an npm workspace with three packages:
 
 - `@darkly/core` for viewer-neutral configuration and scanning logic
 - `@darkly/adapters` for viewer integrations
@@ -10,6 +9,61 @@ packages:
 
 The project targets Node.js 22.12 or newer. Install dependencies with
 `npm install`, then run `npm run darkly -- --help`.
+
+## Why Scanner Darkly?
+
+Scanner Darkly is for teams whose documentation already lives across one or
+more Git repositories and needs to become browsable without first moving or
+rewriting everything. It complements a docs generator or reader instead of
+replacing it: Scanner Darkly ingests and cleans existing Markdown, then renders
+the result through Rspress or mdBook.
+
+Use Scanner Darkly when you want to:
+
+- **Scan documentation where it lives:** read a local directory or a remote
+  GitHub, GitLab, Azure DevOps, or generic Git repository directly, with cached
+  checkouts and optional shallow/sparse fetching.
+- **Combine repositories:** mount several `[[sources]]` into one documentation
+  tree with deterministic navigation and ordering.
+- **Handle real repository Markdown:** repair provider-specific links, convert
+  GitHub/ADO callouts, sanitize frontmatter, rewrite out-of-scope links, and
+  audit broken links, anchors, and missing assets.
+- **Generate deterministic artifacts:** emit static sites, architecture
+  diagrams, and `llms.txt` context exports in CI without LLM SDKs or API keys.
+
+### How Scanner Darkly compares
+
+| Need                                                | Scanner Darkly                                            | Docs site generators (Docusaurus, VitePress, MkDocs, mdBook) | Storybook                                        |
+| --------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------ |
+| Primary job                                         | Ingest and stage existing Markdown from one or more repos | Build a docs site from Markdown you own                      | Develop and document UI components interactively |
+| Scan remote Git URLs directly with cached checkouts | Yes                                                       | Usually requires checkout/CI setup                           | No                                               |
+| Aggregate multiple repos under mounts               | Yes (`[[sources]]`)                                       | Possible with manual setup or submodules                     | No                                               |
+| Normalize GitHub/ADO Markdown quirks and links      | Built-in                                                  | Varies; often plugins or manual cleanup                      | Not applicable                                   |
+| Deterministic architecture diagrams                 | Built-in                                                  | Not core; custom plugins/scripts                             | No                                               |
+| `llms.txt` / `llms-full.txt` export                 | Built-in                                                  | Custom scripts usually needed                                | No                                               |
+| Interactive component controls and story tests      | No                                                        | MDX demos possible, but not a workbench                      | Yes                                              |
+| Hosted CMS and collaborative editing                | No                                                        | No / separate platform                                       | No                                               |
+
+Scanner Darkly uses Rspress or mdBook as its viewer, so it is often a
+preprocessing and aggregation layer in front of those tools rather than a
+replacement for them. It is not a Storybook competitor or an authoring CMS.
+
+### Who it is for
+
+- Teams with existing Markdown spread across product, library, and internal
+  repositories.
+- Azure DevOps or multi-repo environments where links, callouts, and assets
+  need normalization before publishing.
+- CI pipelines that need reproducible documentation builds, architecture
+  diagrams, or LLM-ready context exports.
+
+### When to use something else
+
+- You want a hosted docs platform with collaborative editing and permissions.
+- You need a Storybook-style live component workshop with controls and
+  interaction tests.
+- Your documentation already lives cleanly in a single repository and your
+  current static site build works without preprocessing.
 
 ## Features
 
