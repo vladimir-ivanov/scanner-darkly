@@ -601,7 +601,7 @@ function normalizeAssetReferences(content: string, site: RspressSite, page: Rspr
           const url =
             assetUrlForReference(site, page, reference) ??
             missingAssetUrlForReference(site, page, reference);
-          return url ? `${indent}const ${name} = ${JSON.stringify(url)};` : match;
+          return url ? `${indent}export const ${name} = ${JSON.stringify(url)};` : match;
         },
       );
     })

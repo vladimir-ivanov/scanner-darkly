@@ -139,7 +139,9 @@ describe("Git source checkout", () => {
         "utf8",
       );
       expect(stagedGuide).toContain("# Guide");
-      expect(stagedGuide).toMatch(/const diagram = "\/static-assets\/[a-f\d]{16}\/diagram\.svg";/);
+      expect(stagedGuide).toMatch(
+        /export const diagram = "\/static-assets\/[a-f\d]{16}\/diagram\.svg";/,
+      );
       expect(stagedGuide).toMatch(/!\[Diagram\]\(\/static-assets\/[a-f\d]{16}\/diagram\.svg\)/);
       expect(stagedGuide).toMatch(/!\[Fallback\]\(\/static-assets\/[a-f\d]{16}\/fallback\.svg\)/);
       expect(stagedGuide).toMatch(

@@ -12,4 +12,4 @@ integration and command-line I/O:
 - [Adapters](adapters/README.md) turns a neutral site model into viewer output.
 - [CLI](cli/README.md) resolves configuration and runs build or serve.
 
-The [architecture overview](../docs/README.md) shows how the pieces connect.
+The [architecture overview](../docs/README.mdx) shows how the pieces connect.
