@@ -1,5 +1,5 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, mkdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -63,16 +63,40 @@ describe("Git source checkout", () => {
     const root = await mkdtemp(join(process.cwd(), ".darkly-git-cli-"));
     const repo = join(root, "repository");
     const configPath = join(root, "darkly.toml");
+    let generatedOutputDir: string | undefined;
     try {
       await execFile("git", ["init", "--initial-branch=main", repo]);
       await mkdir(join(repo, "docs"), { recursive: true });
+      await mkdir(join(repo, "docs", "images"), { recursive: true });
+      await mkdir(join(repo, "docs", "src", "assets", "images"), { recursive: true });
+      await mkdir(join(repo, "docs", "public", "images"), { recursive: true });
+      await mkdir(join(repo, "docs", "nested"), { recursive: true });
       await writeFile(join(repo, "README.md"), "# Repository root\n");
       await writeFile(join(repo, "docs", "README.md"), "# Selected docs\n");
-      await writeFile(join(repo, "docs", "guide.mdx"), "# Guide\n");
+      await writeFile(
+        join(repo, "docs", "guide.mdx"),
+        'import diagram from "images/diagram.svg";\n\n# Guide\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
+      );
+      await writeFile(
+        join(repo, "docs", "images", "diagram.svg"),
+        '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n',
+      );
+      await writeFile(
+        join(repo, "docs", "src", "assets", "images", "fallback.svg"),
+        '<svg xmlns="http://www.w3.org/2000/svg"><title>Fallback</title></svg>\n',
+      );
+      await writeFile(
+        join(repo, "docs", "nested", "guide.md"),
+        "# Nested guide\n\n![Public asset](../images/public-asset.svg)\n\n![Root public](/images/public-asset.svg)\n\n![Missing root](/missing-root.svg)\n",
+      );
+      await writeFile(
+        join(repo, "docs", "public", "images", "public-asset.svg"),
+        '<svg xmlns="http://www.w3.org/2000/svg"><title>Public fallback</title></svg>\n',
+      );
       await commitAll(repo, "add docs");
       await writeFile(configPath, 'cache_dir = "cache"\n\n[site]\ntitle = "Git source test"\n');
 
-      await execFile(
+      const buildResult = await execFile(
         process.execPath,
         [
           "--import",
@@ -91,12 +115,61 @@ describe("Git source checkout", () => {
         ],
         { cwd: process.cwd(), timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
       );
+      generatedOutputDir = buildResult.stdout.match(/Static site ([^\r\n]+)/)?.[1];
+      expect(generatedOutputDir).toBeDefined();
+      expect(generatedOutputDir?.startsWith(tmpdir())).toBe(true);
+      await expect(stat(join(generatedOutputDir ?? "", "index.html"))).resolves.toBeDefined();
 
       const stagedGuide = await readFile(
         join(root, "cache", "site", "rspress", "docs", "guide.mdx"),
         "utf8",
       );
       expect(stagedGuide).toContain("# Guide");
+      expect(stagedGuide).toMatch(/const diagram = "\/static-assets\/[a-f\d]{16}\/diagram\.svg";/);
+      expect(stagedGuide).toMatch(/!\[Diagram\]\(\/static-assets\/[a-f\d]{16}\/diagram\.svg\)/);
+      expect(stagedGuide).toMatch(/!\[Fallback\]\(\/static-assets\/[a-f\d]{16}\/fallback\.svg\)/);
+      expect(stagedGuide).toMatch(
+        /!\[Missing\]\(\/missing-assets\/[a-f\d]{16}\/missing-image\.svg\)/,
+      );
+      const stagedManifest = JSON.parse(
+        await readFile(join(root, "cache", "site", "rspress", ".darkly-manifest.json"), "utf8"),
+      ) as { files: string[] };
+      const diagramPath = stagedManifest.files.find((file) => file.endsWith("/diagram.svg"));
+      const fallbackPath = stagedManifest.files.find((file) => file.endsWith("/fallback.svg"));
+      const publicAssetPath = stagedManifest.files.find((file) =>
+        file.endsWith("/public-asset.svg"),
+      );
+      expect(
+        await readFile(join(root, "cache", "site", "rspress", diagramPath ?? ""), "utf8"),
+      ).toContain("<svg");
+      expect(
+        await readFile(join(root, "cache", "site", "rspress", fallbackPath ?? ""), "utf8"),
+      ).toContain("<title>Fallback</title>");
+      expect(
+        await readFile(join(root, "cache", "site", "rspress", publicAssetPath ?? ""), "utf8"),
+      ).toContain("<title>Public fallback</title>");
+      const stagedNestedGuide = await readFile(
+        join(root, "cache", "site", "rspress", "docs", "nested", "guide.md"),
+        "utf8",
+      );
+      expect(stagedNestedGuide).toMatch(
+        /!\[Root public\]\(\/static-assets\/[a-f\d]{16}\/public-asset\.svg\)/,
+      );
+      expect(stagedNestedGuide).toMatch(
+        /!\[Missing root\]\(\/missing-assets\/[a-f\d]{16}\/missing-root\.svg\)/,
+      );
+      const audit = await readFile(
+        join(root, "cache", "site", "rspress", "docs", "darkly-audit-report.md"),
+        "utf8",
+      );
+      expect(audit).toContain("asset/missing");
+      expect(audit).toContain("link/broken");
+      expect(audit).toContain("Missing asset");
+      expect(audit).toContain("missing-root.svg");
+      expect(audit).toContain("guide.mdx");
+      expect(
+        await readFile(join(root, "cache", "site", "rspress", "rspress.config.mjs"), "utf8"),
+      ).toContain('"text": "Audit"');
       const sourceReadme = await readFile(
         join(root, "cache", "site", "rspress", "docs", "repository-readme.md"),
         "utf8",
@@ -108,6 +181,7 @@ describe("Git source checkout", () => {
       );
       expect(home).toContain("Generated content for Repository.");
     } finally {
+      if (generatedOutputDir) await rm(generatedOutputDir, { recursive: true, force: true });
       await rm(root, { recursive: true, force: true });
     }
   });

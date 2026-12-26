@@ -1,9 +1,11 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, posix, resolve } from "node:path";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
+import type { Finding } from "@darkly/core";
 import { loadFrontMatter } from "@rspress/shared/node-utils";
 import type { ScannedDocument } from "@darkly/core";
 import { darklyThemeCss } from "./theme.js";
@@ -24,6 +26,24 @@ export interface RspressSite {
   validateLinks?: boolean;
   port: number;
   pages: RspressPage[];
+  assets?: RspressAsset[];
+  missingAssets?: RspressMissingAsset[];
+  auditFindings?: Finding[];
+  outDir?: string;
+}
+
+export interface RspressAsset {
+  sourceName: string;
+  pageRelPath: string;
+  relPath: string;
+  sourcePath: string;
+}
+
+export interface RspressMissingAsset {
+  sourceName: string;
+  pageRelPath: string;
+  relPath: string;
+  line: number;
 }
 
 export interface SidebarItem {
@@ -137,7 +157,22 @@ function normalizeScalarFrontmatter(content: string, filePath: string): string {
 }
 
 function normalizeCodeFenceLanguages(content: string): string {
-  return content.replace(
+  const normalizedLanguageNames = content.replace(
+    /^(\s*(?:`{3,}|~{3,}))([a-z\d_+-]+)(?=[,{ ]|$)/gim,
+    (_match, fence: string, language: string) => {
+      const normalized = language.toLowerCase();
+      return `${fence}${normalized === "file" || normalized === "ebnf" ? "text" : normalized}`;
+    },
+  );
+  const normalizedMetadata = normalizedLanguageNames.replace(
+    /^(\s*(?:`{3,}|~{3,}))[ \t]*\[\[.*$/gm,
+    "$1",
+  );
+  const normalizedHighlights = normalizedMetadata.replace(
+    /^(\s*(?:`{3,}|~{3,}))([a-z\d_+-]+)(\{\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*\})(?=\s|$)/gim,
+    "$1$2 $3",
+  );
+  return normalizedHighlights.replace(
     /^(\s*(?:`{3,}|~{3,}))([a-z\d_+-]+),(?:ignore|no_run|should_panic|compile_fail|edition\d{4})(?=\s|$)/gim,
     "$1$2",
   );
@@ -331,20 +366,23 @@ function rspressConfig(site: RspressSite): string {
     root: "docs",
     title: site.title,
     base: site.base,
+    ...(site.outDir ? { outDir: site.outDir } : {}),
+    ...(site.outDir ? { builderConfig: { output: { cleanDistPath: true } } } : {}),
     themeConfig: {
       logoText: scannerDarklyWordmark,
+      nav: [{ text: "Audit", link: `/${auditPagePath(site).replace(/\.md$/i, "")}/` }],
       sidebar: {
         "/": [{ text: site.title, items: sidebar }],
       },
     },
-    ...(site.validateLinks === false
-      ? {
-          markdown: {
+    markdown: {
+      image: { checkDeadImages: false },
+      ...(site.validateLinks === false
+        ? {
             link: { checkDeadLinks: false, checkAnchors: false },
-            image: { checkDeadImages: false },
-          },
-        }
-      : {}),
+          }
+        : {}),
+    },
   };
   return `import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -363,15 +401,207 @@ function displaySourceName(name: string): string {
 
 function stageSiteWithGeneratedHome(site: RspressSite): RspressSite {
   if (!site.remoteSourceNames?.length) return site;
+  const relocatedPages = new Map<string, string>();
+  const pages = site.pages.map((page) => {
+    if (pageRoute(page) !== "/") return page;
+    const extension = page.relPath.match(/\.mdx?$/i)?.[0] ?? ".md";
+    const name = /^README/i.test(page.relPath) ? "repository-readme" : "repository-index";
+    relocatedPages.set(`${page.sourceName}\0${page.relPath}`, `${name}${extension}`);
+    return { ...page, relPath: `${name}${extension}` };
+  });
   return {
     ...site,
-    pages: site.pages.map((page) => {
-      if (pageRoute(page) !== "/") return page;
-      const extension = page.relPath.match(/\.mdx?$/i)?.[0] ?? ".md";
-      const name = /^README/i.test(page.relPath) ? "repository-readme" : "repository-index";
-      return { ...page, relPath: `${name}${extension}` };
-    }),
+    pages,
+    ...(site.assets
+      ? {
+          assets: site.assets.map((asset) => {
+            const pageRelPath = relocatedPages.get(`${asset.sourceName}\0${asset.pageRelPath}`);
+            return pageRelPath ? { ...asset, pageRelPath } : asset;
+          }),
+        }
+      : {}),
+    ...(site.missingAssets
+      ? {
+          missingAssets: site.missingAssets.map((missingAsset) => {
+            const pageRelPath = relocatedPages.get(
+              `${missingAsset.sourceName}\0${missingAsset.pageRelPath}`,
+            );
+            return pageRelPath ? { ...missingAsset, pageRelPath } : missingAsset;
+          }),
+        }
+      : {}),
   };
+}
+
+function auditPagePath(site: RspressSite): string {
+  const occupiedRoutes = new Set(site.pages.map(pageRoute));
+  let index = 1;
+  let path = "darkly-audit-report.md";
+  while (occupiedRoutes.has(`/${path.replace(/\.md$/i, "")}/`)) {
+    index += 1;
+    path = `darkly-audit-report-${index}.md`;
+  }
+  return path;
+}
+
+function markdownCode(value: string): string {
+  const delimiter = "`".repeat(
+    Math.max(1, ...Array.from(value.matchAll(/`+/g), (match) => match[0].length + 1)),
+  );
+  return `${delimiter}${value}${delimiter}`;
+}
+
+function generatedAuditPage(site: RspressSite): string {
+  const findings = site.auditFindings ?? [];
+  const counts = {
+    error: findings.filter((finding) => finding.severity === "error").length,
+    warning: findings.filter((finding) => finding.severity === "warning").length,
+    info: findings.filter((finding) => finding.severity === "info").length,
+  };
+  const lines = [
+    "---",
+    "title: Audit report",
+    "---",
+    "",
+    "# Audit report",
+    "",
+    `Scanned ${site.pages.length} documentation page(s). Found ${counts.error} error(s), ${counts.warning} warning(s), and ${counts.info} informational finding(s).`,
+    "",
+  ];
+  if (findings.length === 0) {
+    lines.push("No broken links, anchors, or local assets were detected.", "");
+  } else {
+    lines.push("## Findings", "");
+    for (const finding of findings) {
+      const location = `${finding.file.source}:${finding.file.relPath}${finding.file.line ? `:${finding.file.line}` : ""}`;
+      lines.push(
+        `- **${finding.severity.toUpperCase()}** ${markdownCode(finding.rule)} at ${markdownCode(location)}: ${markdownCode(finding.message)}`,
+      );
+    }
+    lines.push("");
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function publicAssetPath(site: RspressSite, asset: RspressAsset): string {
+  if (
+    !site.pages.some(
+      (page) => page.sourceName === asset.sourceName && page.relPath === asset.pageRelPath,
+    )
+  ) {
+    throw new Error(
+      `Asset "${asset.relPath}" refers to missing source page "${asset.sourceName}:${asset.pageRelPath}".`,
+    );
+  }
+  const hash = createHash("sha256")
+    .update(`${asset.sourceName}\0${asset.pageRelPath}\0${asset.relPath}`)
+    .digest("hex")
+    .slice(0, 16);
+  return `static-assets/${hash}/${basename(asset.relPath)}`;
+}
+
+function missingAssetPath(missingAsset: RspressMissingAsset): string {
+  const hash = createHash("sha256")
+    .update(`${missingAsset.sourceName}\0${missingAsset.pageRelPath}\0${missingAsset.relPath}`)
+    .digest("hex")
+    .slice(0, 16);
+  return `missing-assets/${hash}/${basename(missingAsset.relPath)}`;
+}
+
+function assetUrl(site: RspressSite, path: string): string {
+  const base = site.base === "/" ? "/" : `${site.base.replace(/\/+$/, "")}/`;
+  return `${base}${path}`;
+}
+
+function assetUrlForReference(
+  site: RspressSite,
+  page: RspressPage,
+  reference: string,
+): string | undefined {
+  const path = reference.split(/[?#]/, 1)[0] ?? "";
+  const decodedReference = decodeURIComponent(path);
+  const normalizedReference = posix.normalize(
+    decodedReference.replaceAll("\\", "/").replace(/^\/+/, ""),
+  );
+  const asset = site.assets?.find(
+    (candidate) =>
+      candidate.sourceName === page.sourceName &&
+      candidate.pageRelPath === page.relPath &&
+      posix.normalize(candidate.relPath) === normalizedReference,
+  );
+  if (!asset) return undefined;
+  return assetUrl(site, publicAssetPath(site, asset));
+}
+
+function missingAssetUrlForReference(
+  site: RspressSite,
+  page: RspressPage,
+  reference: string,
+): string | undefined {
+  const path = reference.split(/[?#]/, 1)[0] ?? "";
+  const normalizedReference = posix.normalize(
+    decodeURIComponent(path).replaceAll("\\", "/").replace(/^\/+/, ""),
+  );
+  const missingAsset = site.missingAssets?.find(
+    (candidate) =>
+      candidate.sourceName === page.sourceName &&
+      candidate.pageRelPath === page.relPath &&
+      posix.normalize(candidate.relPath) === normalizedReference,
+  );
+  return missingAsset ? assetUrl(site, missingAssetPath(missingAsset)) : undefined;
+}
+
+function normalizeAssetReferences(content: string, site: RspressSite, page: RspressPage): string {
+  const lines = content.split(/(\r?\n)/);
+  let openFence: string | undefined;
+  return lines
+    .map((line, index) => {
+      if (index % 2 === 1) return line;
+      const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+      if (marker) {
+        if (!openFence) openFence = marker;
+        else if (marker[0] === openFence[0] && marker.length >= openFence.length) {
+          openFence = undefined;
+        }
+        return line;
+      }
+      if (openFence) return line;
+
+      const withMarkdownAssets = line.replace(
+        /(!\[[^\]]*\]\(\s*)(<[^>]+>|[^\s)]+)(?=\s|\))/g,
+        (match, prefix: string, wrappedReference: string) => {
+          const wrapped = wrappedReference.startsWith("<");
+          const reference = wrapped ? wrappedReference.slice(1, -1) : wrappedReference;
+          const url =
+            assetUrlForReference(site, page, reference) ??
+            missingAssetUrlForReference(site, page, reference);
+          if (url) return `${prefix}${wrapped ? `<${url}>` : url}`;
+          if (/\.mdx?(?:[?#]|$)/i.test(reference)) {
+            return `${prefix.slice(1)}${wrappedReference}`;
+          }
+          return match;
+        },
+      );
+      const withHtmlAssets = withMarkdownAssets.replace(
+        /(<(?:img|source|video|audio)\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2/gi,
+        (match, prefix: string, quote: string, reference: string) => {
+          const url =
+            assetUrlForReference(site, page, reference) ??
+            missingAssetUrlForReference(site, page, reference);
+          return url ? `${prefix}${quote}${url}${quote}` : match;
+        },
+      );
+      return withHtmlAssets.replace(
+        /^([ \t]*)import[ \t]+([$\w]+)[ \t]+from[ \t]+(["'])([^"']+)\3[ \t]*;?[ \t]*$/gm,
+        (match, indent: string, name: string, _quote: string, reference: string) => {
+          const url =
+            assetUrlForReference(site, page, reference) ??
+            missingAssetUrlForReference(site, page, reference);
+          return url ? `${indent}const ${name} = ${JSON.stringify(url)};` : match;
+        },
+      );
+    })
+    .join("");
 }
 
 function generatedLandingPage(site: RspressSite): string {
@@ -453,6 +683,8 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     "darkly-theme.css",
     ".darkly-manifest.json",
     ...stagingSite.pages.map((page) => `docs/${stagedPath(page)}`),
+    ...(stagingSite.assets ?? []).map((asset) => `public/${publicAssetPath(stagingSite, asset)}`),
+    `docs/${auditPagePath(stagingSite)}`,
     "docs/index.md",
   ]);
   const staleFiles = previous.files.filter((file) => !expectedFiles.has(file));
@@ -465,13 +697,26 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   for (const page of stagingSite.pages) {
     const relativePath = `docs/${stagedPath(page)}`;
     const destination = join(siteDir, relativePath);
-    const content = normalizeCodeFenceLanguages(
-      normalizeScalarFrontmatter(page.content, destination),
+    const content = normalizeAssetReferences(
+      normalizeCodeFenceLanguages(normalizeScalarFrontmatter(page.content, destination)),
+      stagingSite,
+      page,
     );
     await writeIfChanged(destination, rewriteReadmeLinks(content, page));
   }
 
+  for (const asset of stagingSite.assets ?? []) {
+    const relativePath = publicAssetPath(stagingSite, asset);
+    const destination = join(siteDir, "public", ...relativePath.split("/"));
+    await mkdir(dirname(destination), { recursive: true });
+    await copyFile(asset.sourcePath, destination);
+  }
+
   await mkdir(join(siteDir, "docs"), { recursive: true });
+  await writeIfChanged(
+    join(siteDir, "docs", auditPagePath(stagingSite)),
+    generatedAuditPage(stagingSite),
+  );
   if (!stagingSite.pages.some((page) => stagedPath(page) === "index.md")) {
     await writeIfChanged(join(siteDir, "docs/index.md"), generatedLandingPage(stagingSite));
   }

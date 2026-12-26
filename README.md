@@ -59,7 +59,15 @@ interactively, the build shows numbered steps with elapsed time. With `--source`
 it starts a background production preview and opens the site in your browser;
 the command returns when the preview is ready. The preview PID is printed so
 you can stop it with `kill <pid>`. Use `--no-open` to skip the preview. Use
-`serve` for the live development server, including for a Git source.
+`--output <directory>` to choose the static output location. Remote-source
+builds otherwise put the generated site in a unique directory under the OS temp
+directory; local builds keep using the configured cache directory. Use `serve`
+for the live development server, including for a Git source. Generated sites
+include an **Audit** page in the top navigation with broken links, anchors, and
+missing local assets. Missing images remain visibly broken and are reported as
+warnings without aborting the build. Site-root-relative links that cannot be
+mapped to scanned source files are left unverified because their route mapping
+belongs to the source site's own build configuration.
 
 This installs the repository's root `darkly` binary and builds its bundled
 entry point during package preparation. Use a version tag instead of `main`
@@ -69,8 +77,8 @@ Use `serve` instead of `build` to browse the generated documentation locally.
 `--ref` accepts a branch, tag, or commit; `--subdir` selects a directory within
 the repository. Git sources skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures; add `--validate-links` to
-enable those checks. Default source exclusions omit `tests`, `benches`, and
-changelog files. Git checkouts are cached under the configured `cache_dir`.
+enable those checks. Default source exclusions omit `test`/`tests`, `benches`,
+and changelog files. Git checkouts are cached under the configured `cache_dir`.
 
 ### Public repositories to try
 

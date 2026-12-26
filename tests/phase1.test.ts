@@ -58,6 +58,19 @@ describe("Phase 1 validation", () => {
     expect(findings).toEqual([]);
   });
 
+  it("does not mark unresolved site-root links as broken repository-relative links", () => {
+    const findings = validateScannedPages([
+      {
+        sourceName: "demo",
+        mount: "/",
+        relPath: "src/content/home.md",
+        content: "[Guide](/learn/guide)\n",
+      },
+    ]);
+
+    expect(findings).toEqual([]);
+  });
+
   it("uses a deterministic mdBook heading id and suffixes duplicates", () => {
     const seen = new Map<string, number>();
     expect(mdBookHeadingId("Getting Started!", seen)).toBe("getting-started");

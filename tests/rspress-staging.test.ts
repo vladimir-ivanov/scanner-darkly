@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -124,6 +124,43 @@ describe("Rspress staging", () => {
     }
   });
 
+  it("stages referenced assets relative to their Markdown pages", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-rspress-"));
+    const siteDir = join(root, "site");
+    const sourcePath = join(root, "diagram.svg");
+    const content = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+    try {
+      await writeFile(sourcePath, content);
+      await stageRspress(siteDir, {
+        title: "Demo Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [page("guide/topic.md", "![Diagram](../diagram.svg)\n\n![Guide](guide.md)\n")],
+        assets: [
+          {
+            sourceName: "demo",
+            pageRelPath: "guide/topic.md",
+            relPath: "../diagram.svg",
+            sourcePath,
+          },
+        ],
+      });
+
+      const manifest = JSON.parse(
+        await readFile(join(siteDir, ".darkly-manifest.json"), "utf8"),
+      ) as { files: string[] };
+      const assetPath = manifest.files.find((file) => file.endsWith("/diagram.svg"));
+      expect(assetPath).toMatch(/^public\/static-assets\/[a-f\d]{16}\/diagram\.svg$/);
+      expect(await readFile(join(siteDir, assetPath ?? ""), "utf8")).toBe(content);
+      const stagedPage = await readFile(join(siteDir, "docs/demo/guide/topic.md"), "utf8");
+      expect(stagedPage).toMatch(/!\[Diagram\]\(\/static-assets\/[a-f\d]{16}\/diagram\.svg\)/);
+      expect(stagedPage).toContain("[Guide](guide.md)");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("normalizes scalar YAML frontmatter for Rspress route extraction", async () => {
     const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-"));
     try {
@@ -143,7 +180,7 @@ describe("Rspress staging", () => {
     }
   });
 
-  it("normalizes ignored code-fence languages for Rspress highlighting", async () => {
+  it("normalizes code-fence annotations for Rspress highlighting", async () => {
     const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-"));
     try {
       await stageRspress(siteDir, {
@@ -154,7 +191,7 @@ describe("Rspress staging", () => {
         pages: [
           page(
             "code.md",
-            "```rust,ignore\nfn example() {}\n```\n\n```js,ignore\nexample();\n```\n",
+            '```rust,ignore\nfn example() {}\n```\n\n```js,ignore\nexample();\n```\n\n```typescript{3}\nconst example = true;\n```\n\n```TypeScript\nconst upperCaseLanguage = true;\n```\n\n```file\nsome/path.md\n```\n\n```ebnf\nexpression = value;\n```\n\n``` [[1, 6, "component"]]\nconst annotated = true;\n```\n',
           ),
         ],
       });
@@ -162,6 +199,11 @@ describe("Rspress staging", () => {
       const content = await readFile(join(siteDir, "docs/demo/code.md"), "utf8");
       expect(content).toContain("```rust\nfn example() {}\n");
       expect(content).toContain("```js\nexample();\n");
+      expect(content).toContain("```typescript {3}\nconst example = true;");
+      expect(content).toContain("```typescript\nconst upperCaseLanguage = true;");
+      expect(content).toContain("```text\nsome/path.md");
+      expect(content).toContain("```text\nexpression = value;");
+      expect(content).toContain("```\nconst annotated = true;");
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }

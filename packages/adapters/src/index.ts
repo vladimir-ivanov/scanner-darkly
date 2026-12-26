@@ -5,6 +5,8 @@ export {
   scannerDarklyWordmark,
   startRspressPreview,
   stageRspress,
+  type RspressAsset,
+  type RspressMissingAsset,
   type RspressPage,
   type RspressPreviewHandle,
   type RspressRunOptions,

@@ -1,8 +1,11 @@
-import { resolve, dirname, relative, sep, isAbsolute } from "node:path";
-import { rm, stat } from "node:fs/promises";
+import { resolve, dirname, relative, sep, isAbsolute, posix, join } from "node:path";
+import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { watch } from "chokidar";
 import { resolveGitSource } from "./git-source.js";
 import picomatch from "picomatch";
+import { resolve as resolvePath } from "node:path";
 import {
   inferPageTitle,
   runMdBook,
@@ -11,6 +14,8 @@ import {
   startRspressPreview,
   stageMdBook,
   stageRspress,
+  type RspressAsset,
+  type RspressMissingAsset,
   type RspressPage,
 } from "@darkly/adapters";
 import {
@@ -34,6 +39,163 @@ interface SourceOverride {
   subdir?: string;
 }
 
+const localAssetExtension =
+  /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|ico|pdf|mp4|webm|mp3|ogg|wav|woff2?|ttf|otf)$/i;
+
+interface AssetReference {
+  relPath: string;
+  line: number;
+  rootRelative: boolean;
+}
+
+interface RspressAssetCollection {
+  assets: RspressAsset[];
+  missingAssets: RspressMissingAsset[];
+}
+
+function contentOutsideCodeFences(content: string): string {
+  let openFence: string | undefined;
+  return content
+    .split(/\r?\n/)
+    .map((line) => {
+      const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+      if (marker) {
+        if (!openFence) openFence = marker;
+        else if (marker[0] === openFence[0] && marker.length >= openFence.length) {
+          openFence = undefined;
+        }
+        return "";
+      }
+      return openFence ? "" : line;
+    })
+    .join("\n");
+}
+
+function referencedAssets(content: string): AssetReference[] {
+  const references: AssetReference[] = [];
+  const prose = contentOutsideCodeFences(content);
+  const add = (reference: string, index: number) => {
+    const rawPath = reference.trim().replaceAll("\\", "/").split(/[?#]/, 1)[0] ?? "";
+    const rootRelative = rawPath.startsWith("/") && !rawPath.startsWith("//");
+    const path = rawPath.replace(/^\/+/, "");
+    if (
+      !path ||
+      rawPath.startsWith("//") ||
+      /^[a-z][a-z\d+.-]*:/i.test(path) ||
+      !localAssetExtension.test(path)
+    ) {
+      return;
+    }
+    references.push({
+      relPath: decodeURIComponent(path),
+      line: prose.slice(0, index).split("\n").length,
+      rootRelative,
+    });
+  };
+
+  for (const match of prose.matchAll(/!\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))/g)) {
+    add(match[1] ?? match[2] ?? "", match.index ?? 0);
+  }
+  for (const match of prose.matchAll(
+    /<(?:img|source|video|audio)\b[^>]*?\bsrc\s*=\s*(["'])(.*?)\1/gi,
+  )) {
+    add(match[2] ?? "", match.index ?? 0);
+  }
+  for (const match of prose.matchAll(/^\s*import\b[^\n]*?\bfrom\s*(["'])(.*?)\1/gm)) {
+    add(match[2] ?? "", match.index ?? 0);
+  }
+  for (const match of prose.matchAll(/^\s*import\s*(["'])(.*?)\1/gm)) {
+    add(match[2] ?? "", match.index ?? 0);
+  }
+  return references;
+}
+
+async function collectRspressAssets(
+  sourceRoot: string,
+  sourceName: string,
+  documents: RspressPage[],
+): Promise<RspressAssetCollection> {
+  const canonicalRoot = await realpath(sourceRoot);
+  const assets: RspressAsset[] = [];
+  const missingAssets: RspressMissingAsset[] = [];
+  const seen = new Set<string>();
+
+  for (const document of documents) {
+    for (const reference of referencedAssets(document.content)) {
+      const { relPath } = reference;
+      const key = `${sourceName}\0${document.relPath}\0${relPath}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const sourceRelativePath = reference.rootRelative
+        ? posix.normalize(relPath)
+        : posix.normalize(posix.join(posix.dirname(document.relPath), relPath));
+      if (
+        sourceRelativePath === ".." ||
+        sourceRelativePath.startsWith("../") ||
+        posix.isAbsolute(sourceRelativePath)
+      ) {
+        throw new Error(
+          `Asset reference "${relPath}" in "${sourceName}:${document.relPath}" escapes its source directory.`,
+        );
+      }
+      const sourceCandidates = [sourceRelativePath];
+      const normalizedReference = relPath.replaceAll("\\", "/");
+      const imagesSegment = normalizedReference.lastIndexOf("images/");
+      if (imagesSegment >= 0) {
+        const imagePath = normalizedReference.slice(imagesSegment);
+        if (!imagePath.split("/").some((segment) => segment === ".." || segment === ".")) {
+          sourceCandidates.push(posix.join("public", imagePath));
+        }
+      }
+      if (relPath.startsWith("assets/")) {
+        sourceCandidates.push(`src/${relPath}`);
+        const contentPrefix = document.relPath.match(/^(.*\/)?src\/content\//)?.[1] ?? "";
+        sourceCandidates.push(posix.join(contentPrefix, "src", relPath));
+      }
+      let sourcePath: string | undefined;
+      for (const candidate of sourceCandidates) {
+        try {
+          sourcePath = await realpath(resolvePath(sourceRoot, ...candidate.split("/")));
+          break;
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+        }
+      }
+      if (!sourcePath) {
+        missingAssets.push({
+          sourceName,
+          pageRelPath: document.relPath,
+          relPath,
+          line: reference.line,
+        });
+        continue;
+      }
+      const withinRoot = relative(canonicalRoot, sourcePath);
+      if (isAbsolute(withinRoot) || withinRoot === ".." || withinRoot.startsWith(`..${sep}`)) {
+        throw new Error(
+          `Asset reference "${relPath}" in "${sourceName}:${document.relPath}" resolves outside its source directory.`,
+        );
+      }
+      if (!(await stat(sourcePath)).isFile()) {
+        missingAssets.push({
+          sourceName,
+          pageRelPath: document.relPath,
+          relPath,
+          line: reference.line,
+        });
+        continue;
+      }
+      assets.push({
+        sourceName,
+        pageRelPath: document.relPath,
+        relPath,
+        sourcePath,
+      });
+    }
+  }
+  return { assets, missingAssets };
+}
+
 function sourceNameFromUrl(url: string): string {
   const path = url.startsWith("git@") ? (url.split(":").at(-1) ?? url) : new URL(url).pathname;
   return (
@@ -42,6 +204,31 @@ function sourceNameFromUrl(url: string): string {
       .filter(Boolean)
       .at(-1)
       ?.replace(/\.git$/i, "") || "git-source"
+  );
+}
+
+function missingAssetFinding(asset: RspressMissingAsset): Finding {
+  const message = `Missing asset "${asset.relPath}".`;
+  const id = createHash("sha256")
+    .update(
+      `asset/missing\0${asset.sourceName}\0${asset.pageRelPath}\0${asset.line}\0${asset.relPath}`,
+    )
+    .digest("hex")
+    .slice(0, 8);
+  return {
+    id,
+    rule: "asset/missing",
+    severity: "warning",
+    file: { source: asset.sourceName, relPath: asset.pageRelPath, line: asset.line },
+    message,
+  };
+}
+
+function pathsOverlap(left: string, right: string): boolean {
+  const relativePath = relative(resolve(left), resolve(right));
+  return (
+    relativePath === "" ||
+    (!isAbsolute(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${sep}`))
   );
 }
 
@@ -62,6 +249,7 @@ function configuredSources(
       exclude: defaults?.exclude ?? [
         "**/node_modules/**",
         "**/target/**",
+        "**/test/**",
         "**/tests/**",
         "**/benches/**",
         "**/CHANGELOG*.md",
@@ -99,6 +287,7 @@ async function prepareSite(
   refreshGitSources = true,
   validateLinksOverride?: boolean,
   minReadmeWords = 0,
+  outDir?: string,
 ) {
   const absoluteConfigPath = resolve(configPath);
   const config = await loadConfig(absoluteConfigPath);
@@ -110,6 +299,8 @@ async function prepareSite(
   const configDirectory = dirname(absoluteConfigPath);
   const sources: { root: string; include: string[]; exclude: string[] }[] = [];
   const pages: RspressPage[] = [];
+  const assets: RspressAsset[] = [];
+  const missingAssets: RspressMissingAsset[] = [];
   for (const source of selectedSources) {
     if (!source.url && !source.path) {
       throw new Error(`Source "${source.name}" has no repository URL or local path.`);
@@ -150,14 +341,18 @@ async function prepareSite(
       );
     }
     sources.push({ root, include: source.include, exclude: source.exclude });
-    for (const document of documents) {
-      pages.push({
-        ...document,
-        sourceName: source.name,
-        mount: source.mount,
-        title: inferPageTitle(document.content, document.relPath),
-      });
+    const sourcePages = documents.map((document) => ({
+      ...document,
+      sourceName: source.name,
+      mount: source.mount,
+      title: inferPageTitle(document.content, document.relPath),
+    }));
+    if (config.viewer.target === "rspress") {
+      const collectedAssets = await collectRspressAssets(root, source.name, sourcePages);
+      assets.push(...collectedAssets.assets);
+      missingAssets.push(...collectedAssets.missingAssets);
     }
+    pages.push(...sourcePages);
   }
 
   pages.sort((left, right) => {
@@ -191,6 +386,25 @@ async function prepareSite(
   }
 
   const siteDir = resolve(configDirectory, config.cache_dir, "site/rspress");
+  if (outDir) {
+    if (
+      pathsOverlap(siteDir, outDir) ||
+      sources.some((source) => pathsOverlap(source.root, outDir))
+    ) {
+      throw new Error(
+        "--output must not overlap the generated staging site or a source directory.",
+      );
+    }
+    if (pathsOverlap(outDir, absoluteConfigPath)) {
+      throw new Error("--output must not contain or overwrite the configuration file.");
+    }
+  }
+  const auditFindings = [
+    ...validateScannedPages(
+      pages.map((page) => ({ ...page, content: contentOutsideCodeFences(page.content) })),
+    ).filter((finding) => finding.rule !== "asset/missing"),
+    ...missingAssets.map(missingAssetFinding),
+  ];
   await stageRspress(siteDir, {
     title: config.site.title,
     base: config.site.base,
@@ -203,6 +417,10 @@ async function prepareSite(
     validateLinks: validateLinksOverride ?? selectedSources.every((source) => !source.url),
     port: config.viewer.rspress.port,
     pages,
+    assets,
+    missingAssets,
+    auditFindings,
+    ...(outDir ? { outDir } : {}),
   });
   return { config, siteDir, sources, port: config.viewer.rspress.port };
 }
@@ -265,12 +483,14 @@ async function startServer(
           return true;
         }
         if (isExcluded.some((match) => match(relative))) return true;
-        return stats?.isFile() === true && !/\.mdx?$/i.test(path);
+        return (
+          stats?.isFile() === true && !/\.mdx?$/i.test(path) && !localAssetExtension.test(path)
+        );
       },
     });
     watcher.on("all", (event, path) => {
       if (!["add", "change", "unlink"].includes(event)) return;
-      if (!/\.mdx?$/i.test(path)) return;
+      if (!/\.mdx?$/i.test(path) && !localAssetExtension.test(path)) return;
       if (pendingSync) clearTimeout(pendingSync);
       pendingSync = setTimeout(() => void sync(), 150);
     });
@@ -463,6 +683,7 @@ program
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
   .option("-v, --verbose", "show Rspress build output")
   .option("--no-open", "do not open a remote static build in the browser")
+  .option("--output <directory>", "write the static site to this directory")
   .option("--source <url>", "Git repository URL to scan instead of configured sources")
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
@@ -482,6 +703,7 @@ program
       subdir,
       validateLinks,
       minReadmeWords,
+      output,
     }: {
       config: string;
       verbose?: boolean;
@@ -491,20 +713,33 @@ program
       subdir: string;
       validateLinks?: boolean;
       minReadmeWords?: number;
+      output?: string;
     }) => {
+      let temporaryOutputDir: string | undefined;
       try {
         if (!source && (ref !== "HEAD" || subdir !== ".")) {
           throw new Error("--ref and --subdir require --source.");
         }
         const sourceOverride = source ? { url: source, ref, subdir } : undefined;
+        const config = await loadConfig(resolve(configPath));
+        if (output && config.viewer.target !== "rspress") {
+          throw new Error("--output is currently supported only for Rspress builds.");
+        }
+        const outputDir =
+          output !== undefined
+            ? resolve(output)
+            : sourceOverride && config.viewer.target === "rspress"
+              ? await mkdtemp(join(tmpdir(), "scanner-darkly-"))
+              : undefined;
+        if (output === undefined) temporaryOutputDir = outputDir;
         const started = Date.now();
         const spinnerEnabled = process.stderr.isTTY && verbose !== true;
         const { siteDir } = await withSpinner(
           "Step 1/2: Scanning and staging documentation",
-          () => prepareSite(configPath, sourceOverride, true, validateLinks, minReadmeWords),
+          () =>
+            prepareSite(configPath, sourceOverride, true, validateLinks, minReadmeWords, outputDir),
           spinnerEnabled,
         );
-        const config = await loadConfig(resolve(configPath));
         if (config.viewer.target === "mdbook") {
           await withSpinner(
             "Step 2/2: Building static site",
@@ -517,11 +752,12 @@ program
             () => runRspress(siteDir, "build", { verbose: verbose === true }),
             spinnerEnabled,
           );
-          const outputDir = resolve(siteDir, "doc_build");
+          temporaryOutputDir = undefined;
+          const staticSiteDir = outputDir ?? resolve(siteDir, "doc_build");
           console.log();
           console.log(chalk.bold.cyan(scannerDarklyWordmark));
           console.log(chalk.dim("Documentation build complete."));
-          console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(outputDir)}\n`);
+          console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(staticSiteDir)}\n`);
           if (sourceOverride && open !== false && process.stdout.isTTY) {
             const previewSpinner = startSpinner("Starting static preview");
             try {
@@ -549,6 +785,9 @@ program
           console.log(`Build timings: ${Date.now() - started}ms total`);
         }
       } catch (error) {
+        if (temporaryOutputDir) {
+          await rm(temporaryOutputDir, { recursive: true, force: true });
+        }
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;
       }

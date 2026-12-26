@@ -118,6 +118,19 @@ async function waitForOutput(
   });
 }
 
+async function waitForFileContent(path: string, expected: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    try {
+      if ((await readFile(path, "utf8")).includes(expected)) return;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Timed out waiting for file content: ${expected}`);
+}
+
 async function stopServe(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
@@ -131,7 +144,15 @@ describe("serve output", () => {
     try {
       await mkdir(join(root, "docs"));
       const sourcePage = join(root, "docs", "README.md");
-      await writeFile(sourcePage, "# Guide\n\nA small guide for testing.\n");
+      const sourceAsset = join(root, "docs", "diagram.svg");
+      await writeFile(
+        sourcePage,
+        "# Guide\n\nA small guide for testing.\n\n![Diagram](diagram.svg)\n",
+      );
+      await writeFile(
+        sourceAsset,
+        '<svg xmlns="http://www.w3.org/2000/svg"><title>before</title></svg>\n',
+      );
       const configPath = join(root, "darkly.toml");
       await writeFile(
         configPath,
@@ -172,7 +193,10 @@ exclude = []
         await waitForReadyBanner(verbose.child, () => verbose.output.stdout, "http://localhost:");
         expect(`${verbose.output.stdout}${verbose.output.stderr}`).toContain("Rspress v");
         expect(verbose.output.stdout).toContain("http://localhost:");
-        await writeFile(sourcePage, "# Guide\n\nUpdated while the viewer is running.\n");
+        await writeFile(
+          sourcePage,
+          "# Guide\n\nUpdated while the viewer is running.\n\n![Diagram](diagram.svg)\n",
+        );
         await waitForOutput(
           verbose.child,
           () => verbose.output.stdout,
@@ -184,6 +208,19 @@ exclude = []
             "utf8",
           ),
         ).toContain("Updated while the viewer is running.");
+        const manifest = JSON.parse(
+          await readFile(join(root, ".darkly", "site", "rspress", ".darkly-manifest.json"), "utf8"),
+        ) as { files: string[] };
+        const stagedAsset = manifest.files.find((file) => file.endsWith("/diagram.svg"));
+        if (!stagedAsset) throw new Error("The staged asset is missing from the manifest.");
+        await writeFile(
+          sourceAsset,
+          '<svg xmlns="http://www.w3.org/2000/svg"><title>after</title></svg>\n',
+        );
+        await waitForFileContent(
+          join(root, ".darkly", "site", "rspress", stagedAsset),
+          "<title>after</title>",
+        );
       } finally {
         await stopServe(verbose.child);
       }
@@ -199,11 +236,27 @@ exclude = []
       expect(quietBuild.stdout).not.toContain("Rspress v");
       await expect(stat(join(outputDir, "index.html"))).resolves.toBeDefined();
 
+      const customOutputDir = join(root, "custom-static-site");
+      await mkdir(customOutputDir, { recursive: true });
+      await writeFile(join(customOutputDir, "stale.txt"), "stale");
+      const customBuild = await execFile(
+        process.execPath,
+        [...buildArgs, "--output", customOutputDir],
+        { cwd: process.cwd(), timeout: 120_000 },
+      );
+      expect(customBuild.stdout).toContain(customOutputDir);
+      await expect(stat(join(customOutputDir, "index.html"))).resolves.toBeDefined();
+      await expect(stat(join(customOutputDir, "stale.txt"))).rejects.toThrow();
+
       const preview = await startRspressPreview(join(root, ".darkly", "site", "rspress"));
       try {
         const pageResponse = await fetch(preview.url);
         const page = await pageResponse.text();
         expect(pageResponse.ok).toBe(true);
+        expect(page).toContain("Audit");
+        const auditResponse = await fetch(new URL("darkly-audit-report.html", preview.url));
+        expect(auditResponse.ok).toBe(true);
+        expect(await auditResponse.text()).toContain("Audit report");
         const stylesheetPath = page.match(/<link href="([^"]+\.css)" rel="stylesheet">/)?.[1];
         if (!stylesheetPath) throw new Error("The static page does not reference a stylesheet.");
         const stylesheetResponse = await fetch(new URL(stylesheetPath, preview.url));

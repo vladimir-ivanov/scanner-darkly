@@ -23,6 +23,7 @@ exclude = [
   "**/dist/**",
   "**/target/**",
   "**/vendor/**",
+  "**/test/**",
   "**/tests/**",
   "**/benches/**",
   "**/CHANGELOG*.md",

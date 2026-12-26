@@ -120,7 +120,10 @@ export function validateScannedPages(pages: ValidationPage[]): Finding[] {
       }
 
       if (!pathPart) continue;
-      const resolved = posix.normalize(posix.join(posix.dirname(page.relPath), pathPart));
+      const rootRelativePath = pathPart.startsWith("/");
+      const resolved = rootRelativePath
+        ? posix.normalize(pathPart.replace(/^\/+/, ""))
+        : posix.normalize(posix.join(posix.dirname(page.relPath), pathPart));
       if (resolved === ".." || resolved.startsWith("../")) continue;
 
       const withMarkdownExtension = /\.[a-z\d]+$/i.test(resolved) ? resolved : `${resolved}.md`;
@@ -136,6 +139,7 @@ export function validateScannedPages(pages: ValidationPage[]): Finding[] {
 
       if (/\.mdx?$/i.test(pathPart) || !pathPart.includes(".")) {
         if (!target) {
+          if (rootRelativePath) continue;
           findings.push(finding("link/broken", page, line, `Broken link "${rawDestination}".`));
         } else if (anchor) {
           const targetPage = exactKeys.get(`${page.sourceName}\0${target}`);
