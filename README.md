@@ -72,6 +72,31 @@ repository-wide Markdown often includes fixtures; add `--validate-links` to
 enable those checks. Default source exclusions omit `tests`, `benches`, and
 changelog files. Git checkouts are cached under the configured `cache_dir`.
 
+### Public repositories to try
+
+Here are ten popular projects with Markdown documentation to explore:
+
+1. [React docs](https://github.com/reactjs/react.dev)
+2. [Angular](https://github.com/angular/angular)
+3. [Spring Boot](https://github.com/spring-projects/spring-boot) — much of its reference documentation is AsciiDoc, which Darkly does not scan.
+4. [Vue docs](https://github.com/vuejs/docs)
+5. [Svelte](https://github.com/sveltejs/svelte)
+6. [Vite](https://github.com/vitejs/vite)
+7. [Next.js](https://github.com/vercel/next.js)
+8. [Tailwind CSS docs](https://github.com/tailwindlabs/tailwindcss.com)
+9. [Playwright](https://github.com/microsoft/playwright)
+10. [Biome](https://github.com/biomejs/biome)
+
+Scan any of them with the same command, replacing the repository URL:
+
+```sh
+npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --source https://github.com/reactjs/react.dev
+```
+
+You can scan public repositories for local exploration. Generated sites contain
+the source documentation, so check its license and applicable terms before
+publishing or redistributing the output; Darkly does not grant those rights.
+
 ### Hide short README pages
 
 Use `--min-readme-words <count>` with `build` or `serve` to omit README pages
