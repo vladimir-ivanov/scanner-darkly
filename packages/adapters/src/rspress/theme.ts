@@ -141,6 +141,10 @@ body {
   line-height: 1.75;
 }
 
+.rp-home-hero__action {
+  padding-inline: 1.75rem;
+}
+
 .rp-home-feature {
   gap: 1rem;
   padding: 1.25rem;

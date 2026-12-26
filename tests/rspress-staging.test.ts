@@ -58,7 +58,10 @@ describe("Rspress staging", () => {
       expect(config).toContain("Demo Docs");
       expect(config).toContain("config.globalStyles");
       expect(config).toContain("S C A N N E R  D A R K L Y");
-      expect(await readFile(join(siteDir, "darkly-theme.css"), "utf8")).toContain("#121b35");
+      const theme = await readFile(join(siteDir, "darkly-theme.css"), "utf8");
+      expect(theme).toContain("#121b35");
+      expect(theme).toContain(".rp-home-hero__action");
+      expect(theme).toContain("padding-inline: 1.75rem");
       const home = await readFile(join(siteDir, "docs/index.md"), "utf8");
       expect(home).toContain("pageType: home");
       expect(home).toContain("features:");
