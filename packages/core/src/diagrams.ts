@@ -3,6 +3,9 @@ import type { StructuralArtifact } from "./scan/artifacts.js";
 export interface DiagramNode {
   id: string;
   label: string;
+  kind?: "package" | "service";
+  name?: string;
+  path?: string;
 }
 
 export interface DiagramEdge {
@@ -181,7 +184,14 @@ export function generateWorkspaceDependencyGraph(
 
   for (const item of packages) {
     const id = graphNodeId(item.name);
-    graph.nodes.push({ id, label: item.name });
+    const packagePath = item.artifact.relPath.split("/").slice(0, -1).join("/");
+    graph.nodes.push({
+      id,
+      label: item.name,
+      kind: "package",
+      name: item.name,
+      path: packagePath,
+    });
     const link = packageReadmeLinks.get(item.artifact.relPath.split("/").slice(0, -1).join("/"));
     if (link) graph.links.push({ nodeId: id, url: link, title: `Open ${item.name} README` });
     for (const dependency of packageDependencies(item.artifact.content, item.artifact.kind)) {
@@ -315,8 +325,9 @@ function composePort(value: string): string | undefined {
 
 export function generateServiceTopologyGraph(artifacts: StructuralArtifact[]): DiagramGraph {
   const graph = emptyGraph();
-  const services = new Map<string, { dependsOn: Set<string>; ports: string[] }>();
+  const services = new Map<string, { dependsOn: Set<string>; ports: string[]; path: string }>();
   for (const artifact of artifacts.filter((item) => item.kind === "docker-compose")) {
+    const composePath = artifact.relPath.split("/").slice(0, -1).join("/");
     let inServices = false;
     let serviceIndent: number | undefined;
     let propertyIndent: number | undefined;
@@ -340,7 +351,9 @@ export function generateServiceTopologyGraph(artifacts: StructuralArtifact[]): D
         const name = text.match(/^["']?([\w.-]+)["']?:\s*(?:#.*)?$/)?.[1];
         if (name) {
           current = name;
-          if (!services.has(name)) services.set(name, { dependsOn: new Set(), ports: [] });
+          if (!services.has(name)) {
+            services.set(name, { dependsOn: new Set(), ports: [], path: composePath });
+          }
           property = undefined;
           propertyIndent = undefined;
           itemIndent = undefined;
@@ -393,6 +406,9 @@ export function generateServiceTopologyGraph(artifacts: StructuralArtifact[]): D
     graph.nodes.push({
       id,
       label: service.ports.length > 0 ? `${name} (${service.ports.join(", ")})` : name,
+      kind: "service",
+      name,
+      path: service.path,
     });
     for (const dependency of service.dependsOn) {
       if (services.has(dependency)) {

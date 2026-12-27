@@ -41,3 +41,26 @@ export {
   type SourceLinkResolution,
 } from "./links.js";
 export { validateScannedPages, type Finding, type ValidationPage } from "./scan/validate.js";
+
+export {
+  buildImpactModel,
+  queryImpact,
+  type ImpactAssociation,
+  type ImpactAssociationReason,
+  type ImpactDocumentInput,
+  type ImpactDocumentMatch,
+  type ImpactDocumentReference,
+  type ImpactEdge,
+  type ImpactModel,
+  type ImpactNode,
+  type ImpactNodeKind,
+  type ImpactQueryResult,
+  type ImpactSource,
+} from "./impact.js";
+export {
+  frontmatterList,
+  frontmatterString,
+  parseFrontmatter,
+  type FrontmatterValue,
+  type ParsedFrontmatter,
+} from "./frontmatter.js";

@@ -23,6 +23,7 @@ import {
   type RspressPage,
 } from "@darkly/adapters";
 import {
+  buildImpactModel,
   filterShortReadmes,
   detectArtifacts,
   generateEntityRelationshipGraph,
@@ -31,9 +32,11 @@ import {
   generateServiceTopologyGraph,
   generateWorkspaceDependencyGraph,
   loadConfig,
+  queryImpact,
   scanLocalSource,
   validateScannedPages,
   type DiagramGraph,
+  type ImpactNode,
   type LlmExportPage,
   type StructuralArtifact,
   type Finding,
@@ -526,6 +529,82 @@ async function collectExportPages(
     }
   }
   return { config, pages };
+}
+
+interface ImpactSourceOptions {
+  source?: string;
+  ref: string;
+  subdir: string;
+  exclude: string[];
+}
+
+async function collectImpactModel(configPath: string, options: ImpactSourceOptions) {
+  const { source, ref, subdir, exclude } = options;
+  if (!source && (ref !== "HEAD" || subdir !== ".")) {
+    throw new Error("--ref and --subdir require --source.");
+  }
+  const absoluteConfigPath = resolve(configPath);
+  const config = await loadConfig(absoluteConfigPath);
+  const configDirectory = dirname(absoluteConfigPath);
+  const selectedSources = configuredSources(
+    config,
+    source ? { url: source, ref, subdir } : undefined,
+    exclude,
+  );
+  if (selectedSources.length === 0) {
+    throw new Error(`No sources configured in ${absoluteConfigPath}.`);
+  }
+  const groups = [];
+  const documents = [];
+  for (const configuredSource of selectedSources) {
+    if (!configuredSource.url && !configuredSource.path) {
+      throw new Error(`Source "${configuredSource.name}" has no repository URL or local path.`);
+    }
+    let sourceRoot: string;
+    if (configuredSource.url) {
+      sourceRoot = await resolveGitSource(
+        configuredSource.url,
+        configuredSource.ref,
+        resolve(configDirectory, config.cache_dir, "sources"),
+        true,
+        configuredSource.subdir,
+        program.opts().nonInteractive === true || process.env.CI === "true",
+      );
+    } else {
+      sourceRoot = resolve(configDirectory, configuredSource.path ?? "");
+    }
+    const root = resolve(sourceRoot, configuredSource.subdir);
+    const rootRelative = relative(resolve(sourceRoot), root);
+    if (isAbsolute(rootRelative) || rootRelative === ".." || rootRelative.startsWith(`..${sep}`)) {
+      throw new Error(
+        `Source "${configuredSource.name}" subdir must stay inside its repository: ${configuredSource.subdir}`,
+      );
+    }
+    const rootInfo = await stat(root);
+    if (!rootInfo.isDirectory()) {
+      throw new Error(`Source "${configuredSource.name}" is not a directory: ${root}`);
+    }
+    groups.push({
+      name: configuredSource.name,
+      artifacts: await detectArtifacts(root, configuredSource.exclude),
+    });
+    const scanned = await scanLocalSource(root, configuredSource.include, configuredSource.exclude);
+    for (const document of scanned) {
+      documents.push({
+        sourceName: configuredSource.name,
+        mount: configuredSource.mount,
+        relPath: document.relPath,
+        title: inferPageTitle(document.content, document.relPath),
+        content: document.content,
+      });
+    }
+  }
+  return buildImpactModel(groups, documents);
+}
+
+function impactNodeLabel(node: ImpactNode): string {
+  const location = node.path ? `${node.sourceName}:${node.path}` : node.sourceName;
+  return `${node.kind} ${node.label} (${location})`;
 }
 
 async function readBundledSkill(): Promise<string> {
@@ -1115,6 +1194,89 @@ program
           if (findings.length === 0) console.log("No findings.");
         }
         if (findings.some((item) => item.severity === "error")) process.exitCode = 1;
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
+    },
+  );
+
+program
+  .command("impact")
+  .description("Show dependent packages, services, and documentation affected by a change")
+  .argument("<target>", "package name, service name, source:name, or source path")
+  .option("-c, --config <file>", "configuration file", defaultConfigPath)
+  .option("--source <url>", "Git repository URL to analyze instead of configured sources")
+  .option("--ref <ref>", "Git branch, tag, or commit to analyze", "HEAD")
+  .option("--subdir <path>", "repository subdirectory to analyze", ".")
+  .option(
+    "--exclude <path-or-glob>",
+    "exclude a source directory or glob (repeatable)",
+    collectOptionValue,
+    [],
+  )
+  .option("--json", "emit impact analysis as JSON")
+  .action(
+    async (
+      target: string,
+      {
+        config: configPath,
+        source,
+        ref,
+        subdir,
+        exclude,
+        json,
+      }: {
+        config: string;
+        source?: string;
+        ref: string;
+        subdir: string;
+        exclude: string[];
+        json?: boolean;
+      },
+    ) => {
+      try {
+        const model = await collectImpactModel(configPath, {
+          ...(source ? { source } : {}),
+          ref,
+          subdir,
+          exclude,
+        });
+        const result = queryImpact(model, target);
+        if (result.targets.length === 0) {
+          throw new Error(`No package, service, or source path matches "${target}".`);
+        }
+        if (json) {
+          console.log(JSON.stringify(result, null, 2));
+          return;
+        }
+        const lines = [`Impact for "${target}":`, "", `Targets (${result.targets.length}):`];
+        for (const node of result.targets) lines.push(`  - ${impactNodeLabel(node)}`);
+        if (result.directDependents.length > 0) {
+          lines.push("", `Direct dependents (${result.directDependents.length}):`);
+          for (const node of result.directDependents) lines.push(`  - ${impactNodeLabel(node)}`);
+        } else {
+          lines.push("", "Direct dependents: none");
+        }
+        if (result.transitiveDependents.length > 0) {
+          lines.push("", `Indirect dependents (${result.transitiveDependents.length}):`);
+          for (const node of result.transitiveDependents) {
+            lines.push(`  - ${impactNodeLabel(node)}`);
+          }
+        } else {
+          lines.push("", "Indirect dependents: none");
+        }
+        if (result.documents.length > 0) {
+          lines.push("", `Documentation to review (${result.documents.length}):`);
+          for (const document of result.documents) {
+            lines.push(
+              `  - ${document.sourceName}:${document.relPath} (${document.route}) [${document.reasons.join(", ")}]`,
+            );
+          }
+        } else {
+          lines.push("", "Documentation to review: none");
+        }
+        console.log(lines.join("\n"));
       } catch (error) {
         console.error(error instanceof Error ? error.message : String(error));
         process.exitCode = 1;

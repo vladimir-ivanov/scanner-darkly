@@ -52,6 +52,15 @@ darkly export --llm --source https://github.com/<org>/<repo> --ref main --min-re
 
 Remote checkouts are cached under `cache_dir` (default `.darkly`). Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
 
+To see which packages, services, and documents are affected by changing a package or service, query the dependency graph:
+
+```sh
+darkly impact @acme/core
+darkly impact payments --json
+```
+
+Package READMEs link automatically; tag other docs with frontmatter `packages: [...]` or `services: [...]`.
+
 ## Workflow 2: Scaffold or refine `darkly.toml`
 
 1. Inspect the repository layout for documentation roots (`docs/`, `packages/*`, `crates/*`, `src/`) and structural files (`package.json` workspaces, `Cargo.toml`, `schema.prisma`, `*.sql`, `docker-compose.yml`).

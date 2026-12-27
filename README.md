@@ -87,6 +87,10 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   topology maps. Diagrams are opt-in through `[diagrams]` in `darkly.toml`,
   rendered as linked React SVG in Rspress, and available as Mermaid Markdown or
   a viewer-neutral JSON graph IR.
+- **Change impact queries:** `darkly impact <package-or-service>` traverses reverse
+  workspace package and Docker Compose dependencies, maps READMEs and tagged docs
+  to affected nodes, and reports direct dependents, indirect dependents, and the
+  documentation to review. Supports `--json`, source-scoped names, and path queries.
 - **Deterministic LLM context export:** `darkly export --llm` writes an ordered
   `llms.txt` index (mounted paths, titles, and summaries) and a concatenated
   `llms-full.txt` Markdown bundle for RAG or agent context, with no LLM or API
@@ -157,6 +161,33 @@ Create a starter config with `npm run darkly -- init`. In an interactive
 terminal, `init` and `serve` detect structural files and offer to save the
 matching generators to `darkly.toml`; in CI (`CI=true`) or with
 `--non-interactive`, they skip prompts and follow the config strictly.
+
+### Change impact queries
+
+Use `darkly impact` to see what is affected by a package or service change without
+building a viewer:
+
+```sh
+npm run darkly -- impact @acme/core
+npm run darkly -- impact payments --json
+```
+
+The command traverses the same workspace dependency and Docker Compose service
+graphs used by architecture diagrams. Package READMEs are linked automatically;
+additional docs can declare affected nodes in frontmatter:
+
+```md
+---
+packages: ["@acme/core"]
+services: ["payments", "api"]
+---
+
+# Architecture decisions
+```
+
+Targets can be a package name, service name, `source:name`, or a source-relative
+path such as `packages/core/src/client.ts`. Output lists direct and indirect
+dependents plus every linked document to review.
 
 ### LLM context exports and agent skill
 
