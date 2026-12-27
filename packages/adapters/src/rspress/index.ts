@@ -5,11 +5,18 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
-import type { Finding, PageLinkIndex } from "@darkly/core";
+import type {
+  AudienceDefault,
+  AudienceId,
+  AudienceViewConfig,
+  Finding,
+  PageLinkIndex,
+} from "@darkly/core";
 import {
   appendSourceLinkSuffix,
   createPageLinkIndex,
   mountedPageRoute,
+  resolvePageAudience,
   rewriteSourceLinks,
 } from "@darkly/core";
 import { loadFrontMatter } from "@rspress/shared/node-utils";
@@ -23,6 +30,9 @@ export interface RspressPage extends ScannedDocument {
   sourceUrl?: string;
   sourceRef?: string;
   sourceSubdir?: string;
+  audience?: AudienceId;
+  audienceDefaults?: readonly AudienceDefault[];
+  generated?: boolean;
 }
 
 export interface RspressSite {
@@ -39,6 +49,7 @@ export interface RspressSite {
   missingAssets?: RspressMissingAsset[];
   auditFindings?: Finding[];
   outDir?: string;
+  audience?: AudienceViewConfig;
 }
 
 export interface RspressAsset {
@@ -58,6 +69,7 @@ export interface RspressMissingAsset {
 export interface SidebarItem {
   text: string;
   link?: string;
+  context?: string;
   items?: SidebarItem[];
 }
 
@@ -252,7 +264,7 @@ function rewriteReadmeLinks(
   return rewritten;
 }
 
-function sanitizeFrontmatter(content: string, filePath: string): string {
+function sanitizeFrontmatter(content: string, filePath: string, audience?: AudienceId): string {
   const block = content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!block) return content;
   const newline = block[0].includes("\r\n") ? "\r\n" : "\n";
@@ -276,6 +288,11 @@ function sanitizeFrontmatter(content: string, filePath: string): string {
       if (metadata[key] !== undefined) {
         kept.push(`${key}: ${JSON.stringify(metadata[key])}`);
       }
+    }
+    const audienceValue =
+      audience ?? (typeof metadata.audience === "string" ? metadata.audience : undefined);
+    if (audienceValue !== undefined) {
+      kept.push(`audience: ${JSON.stringify(audienceValue)}`);
     }
     if (kept.length === 0) return content.replace(block[0], "");
     return content.replace(block[0], `---${newline}${kept.join(newline)}${newline}---${newline}`);
@@ -338,6 +355,7 @@ function pageItem(page: RspressPage, suffix?: string): SidebarItem {
   return {
     text: suffix ? `${page.title} (${suffix})` : page.title,
     link: pageRoute(page),
+    ...(page.audience ? { context: page.audience } : {}),
   };
 }
 
@@ -479,9 +497,26 @@ function renderSidebarNode(node: SidebarNode, depth: number, maxDepth: number): 
 export function buildRspressSidebar(
   pages: RspressPage[],
   maxDepth: number,
-  options: { transparentDirs?: string[]; collapseChains?: boolean } = {},
+  options: {
+    transparentDirs?: string[];
+    collapseChains?: boolean;
+    audience?: AudienceViewConfig;
+  } = {},
 ): SidebarItem[] {
-  const root = createSidebarTree(pages);
+  const resolvedPages = options.audience
+    ? pages.map((page) => ({
+        ...page,
+        audience: resolvePageAudience(page, {
+          ...(options.audience?.required !== undefined
+            ? { required: options.audience.required }
+            : {}),
+          ...(options.audience?.fallback !== undefined
+            ? { fallback: options.audience.fallback }
+            : {}),
+        }),
+      }))
+    : pages;
+  const root = createSidebarTree(resolvedPages);
   normalizeSidebarTree(
     root,
     new Set(options.transparentDirs ?? []),
@@ -495,10 +530,23 @@ export function buildRspressSidebar(
   return items;
 }
 
-function rspressConfig(site: RspressSite): string {
+function audienceRouteMap(site: RspressSite): Record<string, AudienceId> {
+  if (!site.audience) return {};
+  const routes: Record<string, AudienceId> = {};
+  for (const page of site.pages) {
+    routes[pageRoute(page)] = resolvePageAudience(page, {
+      ...(site.audience.required !== undefined ? { required: site.audience.required } : {}),
+      ...(site.audience.fallback !== undefined ? { fallback: site.audience.fallback } : {}),
+    });
+  }
+  return routes;
+}
+
+function rspressConfig(site: RspressSite, siteDir: string): string {
   const sidebar = buildRspressSidebar(site.pages, site.maxDepth, {
     ...(site.transparentDirs ? { transparentDirs: site.transparentDirs } : {}),
     ...(site.collapseChains !== undefined ? { collapseChains: site.collapseChains } : {}),
+    ...(site.audience ? { audience: site.audience } : {}),
   });
   const config = {
     root: "docs",
@@ -506,6 +554,20 @@ function rspressConfig(site: RspressSite): string {
     base: site.base,
     ...(site.outDir ? { outDir: site.outDir } : {}),
     ...(site.outDir ? { builderConfig: { output: { cleanDistPath: true } } } : {}),
+    ...(site.audience
+      ? {
+          globalUIComponents: [
+            [
+              join(siteDir, "darkly-audience.tsx"),
+              {
+                tabs: site.audience.tabs,
+                routes: audienceRouteMap(site),
+                base: site.base,
+              },
+            ],
+          ],
+        }
+      : {}),
     themeConfig: {
       logoText: scannerDarklyWordmark,
       nav: [{ text: "Audit", link: `/${auditPagePath(site).replace(/\.md$/i, "")}/` }],
@@ -530,6 +592,97 @@ const config = ${JSON.stringify(config, null, 2)};
 config.globalStyles = join(dirname(fileURLToPath(import.meta.url)), "darkly-theme.css");
 
 export default defineConfig(config);
+`;
+}
+
+function generatedAudienceComponent(): string {
+  return `import { useEffect, useState } from "react";
+import { useLocation } from "@rspress/core/runtime";
+
+const STORAGE_KEY = "darkly-audience-view";
+const ALL = "all";
+
+function normalizeRoute(pathname, base) {
+  let route = pathname || "/";
+  const normalizedBase = base && base !== "/" ? base.replace(/\\/+$/, "") : "";
+  if (normalizedBase && route.startsWith(normalizedBase)) {
+    route = route.slice(normalizedBase.length) || "/";
+  }
+  if (!route.startsWith("/")) route = \`/\${route}\`;
+  if (route.length > 1 && !route.endsWith("/")) route += "/";
+  return route;
+}
+
+export default function DarklyAudience({ tabs = [], routes = {}, base = "/" }) {
+  const location = useLocation();
+  const pathname = location?.pathname ?? "/";
+  const route = normalizeRoute(pathname, base);
+  const pageAudience = routes[route];
+  const [active, setActive] = useState(ALL);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
+      if (stored === ALL || tabs.some((tab) => tab.id === stored)) {
+        setActive(stored);
+        return;
+      }
+    } catch {}
+    if (pageAudience) setActive(pageAudience);
+  }, []);
+
+  useEffect(() => {
+    if (!pageAudience) return;
+    setActive((current) => (current === ALL ? pageAudience : current));
+  }, [pathname]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, active);
+    } catch {}
+    const apply = () => {
+      document.querySelectorAll(".rp-sidebar-item[data-context]").forEach((element) => {
+        const hidden = active !== ALL && element.getAttribute("data-context") !== active;
+        element.style.display = hidden ? "none" : "";
+        if (hidden) element.setAttribute("data-darkly-audience-hidden", "true");
+        else element.removeAttribute("data-darkly-audience-hidden");
+      });
+    };
+    apply();
+    const sidebar = document.querySelector(".rp-doc-layout__sidebar") || document.body;
+    const observer = new MutationObserver(apply);
+    observer.observe(sidebar, { childList: true, subtree: true });
+    const timer = window.setTimeout(apply, 0);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [active, pathname]);
+
+  if (tabs.length === 0) return null;
+  const options = [{ id: ALL, label: "All" }, ...tabs];
+  return (
+    <div className="darkly-audience" role="group" aria-label="Audience view">
+      <span className="darkly-audience__label">View</span>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          className={
+            active === option.id
+              ? "darkly-audience__button darkly-audience__button--active"
+              : "darkly-audience__button"
+          }
+          aria-pressed={active === option.id}
+          onClick={() => setActive(option.id)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 `;
 }
 
@@ -927,6 +1080,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     "rspress.config.mjs",
     "darkly-theme.css",
     ".darkly-manifest.json",
+    ...(stagingSite.audience ? ["darkly-audience.tsx"] : []),
     ...stagingSite.pages.map((page) => `docs/${stagedPath(page)}`),
     ...(stagingSite.assets ?? []).map((asset) => `public/${publicAssetPath(stagingSite, asset)}`),
     `docs/${auditPagePath(stagingSite)}`,
@@ -942,8 +1096,18 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   for (const page of stagingSite.pages) {
     const relativePath = `docs/${stagedPath(page)}`;
     const destination = join(siteDir, relativePath);
+    const audience = stagingSite.audience
+      ? resolvePageAudience(page, {
+          ...(stagingSite.audience.required !== undefined
+            ? { required: stagingSite.audience.required }
+            : {}),
+          ...(stagingSite.audience.fallback !== undefined
+            ? { fallback: stagingSite.audience.fallback }
+            : {}),
+        })
+      : page.audience;
     const content = normalizeAssetReferences(
-      normalizeCodeFenceLanguages(sanitizeFrontmatter(page.content, destination)),
+      normalizeCodeFenceLanguages(sanitizeFrontmatter(page.content, destination, audience)),
       stagingSite,
       page,
       compatibilityImports,
@@ -973,7 +1137,10 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     await writeIfChanged(join(siteDir, "docs/index.md"), generatedLandingPage(stagingSite));
   }
   await writeIfChanged(join(siteDir, "darkly-theme.css"), darklyThemeCss);
-  await writeIfChanged(join(siteDir, "rspress.config.mjs"), rspressConfig(stagingSite));
+  if (stagingSite.audience) {
+    await writeIfChanged(join(siteDir, "darkly-audience.tsx"), generatedAudienceComponent());
+  }
+  await writeIfChanged(join(siteDir, "rspress.config.mjs"), rspressConfig(stagingSite, siteDir));
   await writeIfChanged(
     join(siteDir, "DO_NOT_EDIT.md"),
     "This folder is generated by Darkly. Edit the source documentation instead.\n",

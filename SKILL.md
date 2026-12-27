@@ -113,6 +113,12 @@ order_by = "order-then-title"
 [diagrams]
 enabled = ["workspace-deps", "repo-map", "prisma-erd", "service-topology"]
 mount = "/architecture"
+
+[audience]
+required = true
+fallback = "consume"
+# Optionally map source-relative paths with audience_defaults on a [[sources]] entry:
+# audience_defaults = [{ match = "contributing/**", audience = "contribute" }]
 ```
 
 Configuration rules that matter:
@@ -120,6 +126,7 @@ Configuration rules that matter:
 - Every `[[sources]]` entry needs exactly one of `path` or `url`, plus a unique `name`; `mount` sets its URL prefix.
 - Use `nav.transparent` to hide structural directory levels such as `src`, and `nav.collapse_chains = true` to fold single-child directories in navigation.
 - Only list diagram generators that match detected files: `workspace-deps` for package/Cargo workspaces, `repo-map` for multiple sources, `prisma-erd` for Prisma or SQL schemas, and `service-topology` for Docker Compose.
+- Audience views use frontmatter `audience: consume|contribute|guideline`, then ordered `audience_defaults` globs, then `audience.fallback`. Missing or invalid metadata warns during `scan`/audit when `audience.required = true`. Rspress filters the sidebar with canonical URLs; mdBook emits audience parts in `SUMMARY.md`.
 - In interactive terminals, `darkly init` and `darkly serve` can suggest diagram generators and save the choice to `darkly.toml`. In CI (`CI=true`) or with `--non-interactive`, no prompts are shown and the config is followed strictly.
 - Keep secrets out of config. Use `DARKLY_GIT_TOKEN` or existing Git credential helpers.
 

@@ -181,6 +181,77 @@ body {
   box-shadow: var(--rp-shadow-2);
 }
 
+.darkly-audience {
+  position: fixed;
+  left: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rp-c-bg-soft) 92%, transparent);
+  box-shadow: var(--rp-shadow-2);
+  backdrop-filter: blur(14px);
+}
+
+.darkly-audience__label {
+  padding-inline: 0.55rem;
+  color: var(--rp-c-text-2);
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.darkly-audience__button {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--rp-c-text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.35rem 0.7rem;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.darkly-audience__button:hover {
+  color: var(--rp-c-text-0);
+}
+
+.darkly-audience__button--active {
+  background: var(--rp-c-brand);
+  color: #ffffff;
+}
+
+.dark .darkly-audience__button--active {
+  color: #10233a;
+}
+
+.rp-sidebar-item[data-darkly-audience-hidden="true"] {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .darkly-audience {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+
+  .darkly-audience__label {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rp-home-feature__card {
     transition: none;

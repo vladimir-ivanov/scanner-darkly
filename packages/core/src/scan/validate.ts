@@ -1,4 +1,10 @@
 import { posix, relative, sep } from "node:path";
+import {
+  audienceFinding,
+  resolveAudience,
+  type AudienceDefault,
+  type AudienceId,
+} from "../audience.js";
 import { createPageLinkIndex, resolveSourceLink } from "../links.js";
 
 export interface Finding {
@@ -9,11 +15,20 @@ export interface Finding {
   message: string;
 }
 
+export interface ValidationOptions {
+  audience?: {
+    required?: boolean;
+    fallback?: AudienceId;
+  };
+}
+
 export interface ValidationPage {
   sourceName: string;
   mount: string;
   relPath: string;
   content: string;
+  audienceDefaults?: readonly AudienceDefault[];
+  skipAudience?: boolean;
 }
 
 function headingSlug(text: string): string {
@@ -60,7 +75,10 @@ function finding(
   };
 }
 
-export function validateScannedPages(pages: ValidationPage[]): Finding[] {
+export function validateScannedPages(
+  pages: ValidationPage[],
+  options: ValidationOptions = {},
+): Finding[] {
   const findings: Finding[] = [];
   const exactKeys = new Map(pages.map((page) => [`${page.sourceName}\0${page.relPath}`, page]));
   const linkIndex = createPageLinkIndex(pages);
@@ -222,6 +240,15 @@ export function validateScannedPages(pages: ValidationPage[]): Finding[] {
           findings.push(finding("asset/missing", page, line, `Missing asset "${pathPart}".`));
         }
       }
+    }
+  }
+
+  if (options.audience) {
+    for (const page of pages) {
+      if (page.skipAudience) continue;
+      const resolution = resolveAudience(page, options.audience);
+      const finding = audienceFinding(page, resolution);
+      if (finding) findings.push(finding);
     }
   }
 

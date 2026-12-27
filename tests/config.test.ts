@@ -16,6 +16,34 @@ describe("darkly config", () => {
       "contribute",
       "guideline",
     ]);
+    expect(config.audience.fallback).toBe("consume");
+  });
+
+  it("accepts audience fallback and source audience defaults", () => {
+    const config = parseConfig(
+      `[audience]
+required = false
+fallback = "guideline"
+
+[[sources]]
+name = "docs"
+path = "../docs"
+audience_defaults = [
+  { match = "contributing/**", audience = "contribute" },
+  { match = "**/*.md", audience = "consume" },
+]
+`,
+      "/repo/darkly.toml",
+    );
+
+    expect(config.audience).toMatchObject({
+      required: false,
+      fallback: "guideline",
+    });
+    expect(config.sources[0]?.audience_defaults).toEqual([
+      { match: "contributing/**", audience: "contribute" },
+      { match: "**/*.md", audience: "consume" },
+    ]);
   });
 
   it("excludes test fixtures and changelogs from source defaults", () => {

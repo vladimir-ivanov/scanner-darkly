@@ -80,6 +80,11 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   `[label](source:<source-name>/<path>#anchor)`. Links resolve to viewer routes
   in Rspress or relative paths in mdBook, and `scan` validates the target source,
   file, and anchor.
+- **Audience views:** classify pages with lightweight `audience` frontmatter or
+  `source.audience_defaults` globs. Rspress adds an audience switcher that
+  filters sidebar navigation without changing canonical page URLs, mdBook groups
+  chapters into configured audience parts, and `scan`/audit reports missing or
+  invalid audience metadata.
 - **Deterministic architecture diagrams:** detects workspace manifests,
   `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
   `docker-compose.yml` files and generates workspace dependency graphs,
@@ -102,9 +107,10 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   `darkly.toml`; interactive `init` and `serve` runs can suggest diagram
   generators based on detected project files and save the choice to config,
   while CI/non-interactive runs never prompt.
-- **Read-only checks and audit:** `darkly scan` reports link, anchor, and image
-  findings with `--json` and optional short-README filtering; generated sites
-  include an **Audit** page with broken links, anchors, and missing assets.
+- **Read-only checks and audit:** `darkly scan` reports link, anchor, image, and
+  audience metadata findings with `--json` and optional short-README filtering;
+  generated sites include an **Audit** page with broken links, anchors, missing
+  assets, and audience warnings.
 - **Navigation and build controls:** UI/CLI controls for maximum depth,
   transparent directories, collapsed directory chains, `--min-readme-words`,
   static builds, `--output`, local serve with live reload, and static preview.
@@ -188,6 +194,51 @@ services: ["payments", "api"]
 Targets can be a package name, service name, `source:name`, or a source-relative
 path such as `packages/core/src/client.ts`. Output lists direct and indirect
 dependents plus every linked document to review.
+
+### Audience views
+
+Classify documentation for different readers with a lightweight frontmatter
+field:
+
+```md
+---
+title: Contributing
+audience: contribute
+---
+```
+
+Valid values are `consume`, `contribute`, and `guideline`. Frontmatter takes
+precedence; pages without it can match ordered source defaults, and remaining
+pages fall back to the configured audience:
+
+```toml
+[[sources]]
+name = "docs"
+path = "."
+mount = "/"
+audience_defaults = [
+  { match = "contributing/**", audience = "contribute" },
+  { match = "adr/**", audience = "guideline" },
+  { match = "**/*.md", audience = "consume" },
+]
+
+[audience]
+required = true
+fallback = "consume"
+tabs = [
+  { id = "consume", label = "Consume" },
+  { id = "contribute", label = "Contribute" },
+  { id = "guideline", label = "Guidelines" },
+]
+```
+
+When `required = true`, missing or invalid audience metadata produces an
+`audience/missing` or `audience/invalid` warning in `darkly scan` and the
+Rspress **Audit** page while rendering continues with the fallback. In Rspress,
+an audience switcher filters sidebar navigation while every page keeps its
+canonical URL. With the mdBook target, `viewer.mdbook.audience_as = "parts"`
+(the default) groups `SUMMARY.md` chapters into parts in the configured tab
+order and labels.
 
 ### LLM context exports and agent skill
 
@@ -333,8 +384,7 @@ subdir = "."
 mount = "/"
 ```
 
-Git sources require the `git` executable. Audience tabs are not implemented
-yet.
+Git sources require the `git` executable.
 
 The self-hosted site includes package READMEs at several levels, a
 contribution guide, and an MDX architecture page rendered with an inline React

@@ -43,3 +43,12 @@ mdx_files = "trusted"
 
 [audience]
 required = true
+fallback = "consume"
+
+# Label and order the audience views. Pages resolve `audience` from frontmatter
+# first, then matching [[sources]].audience_defaults globs, then the fallback.
+# tabs = [
+#   { id = "consume", label = "Consume" },
+#   { id = "contribute", label = "Contribute" },
+#   { id = "guideline", label = "Guidelines" },
+# ]

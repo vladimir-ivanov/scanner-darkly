@@ -40,7 +40,12 @@ export {
   type SourceLinkReference,
   type SourceLinkResolution,
 } from "./links.js";
-export { validateScannedPages, type Finding, type ValidationPage } from "./scan/validate.js";
+export {
+  validateScannedPages,
+  type Finding,
+  type ValidationOptions,
+  type ValidationPage,
+} from "./scan/validate.js";
 
 export {
   buildImpactModel,
@@ -64,3 +69,22 @@ export {
   type FrontmatterValue,
   type ParsedFrontmatter,
 } from "./frontmatter.js";
+
+export {
+  audienceFinding,
+  audienceIds,
+  defaultAudienceLabel,
+  defaultAudienceTabs,
+  matchesAudiencePattern,
+  resolveAudience,
+  resolvePageAudience,
+  type AudienceDefault,
+  type AudienceId,
+  type AudienceOrigin,
+  type AudiencePage,
+  type AudienceResolution,
+  type AudienceTab,
+  type AudienceViewConfig,
+  type AudienceWarning,
+  type ResolveAudienceOptions,
+} from "./audience.js";

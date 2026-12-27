@@ -112,6 +112,7 @@ export const configSchema = z
     audience: z
       .object({
         required: z.boolean().default(true),
+        fallback: audienceSchema.default("consume"),
         tabs: z
           .array(
             z

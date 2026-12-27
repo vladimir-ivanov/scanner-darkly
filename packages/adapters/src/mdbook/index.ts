@@ -1,13 +1,23 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { spawn } from "node:child_process";
-import { appendSourceLinkSuffix, createPageLinkIndex, rewriteSourceLinks } from "@darkly/core";
+import {
+  appendSourceLinkSuffix,
+  audienceIds,
+  createPageLinkIndex,
+  defaultAudienceLabel,
+  resolvePageAudience,
+  rewriteSourceLinks,
+  type AudienceId,
+  type AudienceViewConfig,
+} from "@darkly/core";
 import type { RspressPage } from "../rspress/index.js";
 
 export interface MdBookSite {
   title: string;
   pages: RspressPage[];
   mdBookBinary?: string;
+  audience?: AudienceViewConfig;
 }
 
 function safeRelativePath(path: string): string {
@@ -56,18 +66,40 @@ export function stageMdBook(siteDir: string, site: MdBookSite): Promise<void> {
       if (previous !== content) await writeFile(destination, content);
     }
 
-    const summary = [
-      "# Summary",
-      "",
-      ...site.pages
-        .filter((page) => !/\.mdx$/i.test(page.relPath))
-        .map((page) => {
-          const path = posix.join(safeRelativePath(page.mount), safeRelativePath(page.relPath));
-          return `- [${page.title}](${path})`;
-        }),
-      "",
-    ].join("\n");
-    await writeFile(join(srcDir, "SUMMARY.md"), summary);
+    const markdownPages = site.pages.filter((page) => !/\.mdx$/i.test(page.relPath));
+    const chapter = (page: RspressPage): string => {
+      const path = posix.join(safeRelativePath(page.mount), safeRelativePath(page.relPath));
+      return `- [${page.title}](${path})`;
+    };
+    const summaryLines = ["# Summary", ""];
+    if (site.audience && site.audience.tabs.length > 0) {
+      const groups = new Map<AudienceId, RspressPage[]>();
+      for (const page of markdownPages) {
+        const audience = resolvePageAudience(page, {
+          ...(site.audience.required !== undefined ? { required: site.audience.required } : {}),
+          ...(site.audience.fallback !== undefined ? { fallback: site.audience.fallback } : {}),
+        });
+        const group = groups.get(audience);
+        if (group) group.push(page);
+        else groups.set(audience, [page]);
+      }
+      const orderedTabs: Array<{ id: AudienceId; label: string }> = site.audience.tabs.map(
+        (tab) => ({ id: tab.id, label: tab.label }),
+      );
+      for (const audience of audienceIds) {
+        if (groups.has(audience) && !orderedTabs.some((tab) => tab.id === audience)) {
+          orderedTabs.push({ id: audience, label: defaultAudienceLabel(audience) });
+        }
+      }
+      for (const tab of orderedTabs) {
+        const pages = groups.get(tab.id);
+        if (!pages || pages.length === 0) continue;
+        summaryLines.push(`# ${tab.label}`, "", ...pages.map(chapter), "");
+      }
+    } else {
+      summaryLines.push(...markdownPages.map(chapter), "");
+    }
+    await writeFile(join(srcDir, "SUMMARY.md"), summaryLines.join("\n"));
 
     await writeFile(
       join(siteDir, "book.toml"),

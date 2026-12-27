@@ -33,8 +33,11 @@ import {
   generateWorkspaceDependencyGraph,
   loadConfig,
   queryImpact,
+  resolveAudience,
   scanLocalSource,
   validateScannedPages,
+  type AudienceDefault,
+  type AudienceViewConfig,
   type DiagramGraph,
   type ImpactNode,
   type LlmExportPage,
@@ -157,6 +160,7 @@ function diagramPage(
     relPath: isRspress ? relPath.replace(/\.md$/, ".mdx") : relPath,
     title,
     content: isRspress ? renderDiagramMdx(title, graph) : renderDiagramMarkdown(title, graph),
+    generated: true,
   };
 }
 
@@ -729,11 +733,17 @@ async function prepareSite(
       );
     }
     sources.push({ root, include: source.include, exclude: source.exclude });
+    const audienceDefaults = source.audience_defaults;
     const sourcePages = documents.map((document) => ({
       ...document,
       sourceName: source.name,
       mount: source.mount,
       title: inferPageTitle(document.content, document.relPath),
+      audience: resolveAudience(
+        { ...document, audienceDefaults },
+        { required: config.audience.required, fallback: config.audience.fallback },
+      ).audience,
+      audienceDefaults,
       ...(source.url ? { sourceUrl: source.url } : {}),
       sourceRef: source.ref,
       sourceSubdir: source.subdir,
@@ -778,6 +788,10 @@ async function prepareSite(
     );
   }
 
+  for (const page of pages) {
+    if (!page.audience) page.audience = config.audience.fallback;
+  }
+
   pages.sort((left, right) => {
     const leftPath = `${left.mount}/${left.relPath}`;
     const rightPath = `${right.mount}/${right.relPath}`;
@@ -798,12 +812,19 @@ async function prepareSite(
     }
   }
 
+  const audience: AudienceViewConfig = {
+    tabs: config.audience.tabs,
+    required: config.audience.required,
+    fallback: config.audience.fallback,
+  };
+
   if (config.viewer.target === "mdbook") {
     const siteDir = resolve(configDirectory, config.cache_dir, "site/mdbook");
     await stageMdBook(siteDir, {
       title: config.site.title,
       pages,
       mdBookBinary: config.viewer.mdbook.binary,
+      audience,
     });
     return { config, siteDir, sources, port: config.viewer.rspress.port };
   }
@@ -824,7 +845,17 @@ async function prepareSite(
   }
   const auditFindings = [
     ...validateScannedPages(
-      pages.map((page) => ({ ...page, content: contentOutsideCodeFences(page.content) })),
+      pages.map((page) => ({
+        ...page,
+        content: contentOutsideCodeFences(page.content),
+        skipAudience: page.generated === true,
+      })),
+      {
+        audience: {
+          required: config.audience.required,
+          fallback: config.audience.fallback,
+        },
+      },
     ).filter((finding) => finding.rule !== "asset/missing"),
     ...missingAssets.map(missingAssetFinding),
   ];
@@ -843,6 +874,7 @@ async function prepareSite(
     assets,
     missingAssets,
     auditFindings,
+    audience,
     ...(outDir ? { outDir } : {}),
   });
   return { config, siteDir, sources, port: config.viewer.rspress.port };
@@ -1125,6 +1157,7 @@ program
           mount: string;
           relPath: string;
           content: string;
+          audienceDefaults?: readonly AudienceDefault[];
           sourceUrl?: string;
           sourceRef?: string;
           sourceSubdir?: string;
@@ -1171,6 +1204,7 @@ program
               mount: configuredSource.mount,
               relPath: document.relPath,
               content: document.content,
+              audienceDefaults: configuredSource.audience_defaults,
               ...(configuredSource.url ? { sourceUrl: configuredSource.url } : {}),
               sourceRef: configuredSource.ref,
               sourceSubdir: configuredSource.subdir,
@@ -1180,7 +1214,12 @@ program
 
         const findings: Finding[] =
           (validateLinks ?? selectedSources.every((configuredSource) => !configuredSource.url))
-            ? validateScannedPages(pages)
+            ? validateScannedPages(pages, {
+                audience: {
+                  required: config.audience.required,
+                  fallback: config.audience.fallback,
+                },
+              })
             : [];
         if (json) {
           console.log(JSON.stringify(findings, null, 2));
