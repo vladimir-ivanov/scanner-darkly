@@ -241,11 +241,8 @@ describe("Rspress audience views", () => {
         'audience: "contribute"',
       );
       const config = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
-      expect(config).toContain("globalUIComponents");
-      expect(config).toContain("darkly-audience.tsx");
-      expect(config).toContain('"label": "Builders"');
-      expect(config).toContain('"/demo/guide/": "contribute"');
-      expect(config).toContain('"/demo/loose/": "consume"');
+      expect(config).toContain("themeDir");
+      expect(config).not.toContain("globalUIComponents");
       expect(config).toContain('"context": "contribute"');
       expect(config).toContain('"link": "/demo/guide/"');
       expect(config).not.toContain('"/demo/guide/contribute/"');
@@ -254,11 +251,23 @@ describe("Rspress audience views", () => {
       expect(component).toContain("Audience view");
       expect(component).toContain("rp-sidebar-item[data-context]");
       expect(component).toContain("localStorage");
+      const theme = await readFile(join(siteDir, "theme/index.tsx"), "utf8");
+      expect(theme).toContain("@rspress/core/theme-original");
+      expect(theme).toContain("beforeRightNavItems");
+      expect(theme).toContain("<DarklyAudience {...audience} />");
+      expect(theme).toContain('"label":"Builders"');
+      expect(theme).toContain('"/demo/guide/":"contribute"');
+      expect(theme).toContain('"/demo/loose/":"consume"');
+      const themeCss = await readFile(join(siteDir, "darkly-theme.css"), "utf8");
+      expect(themeCss).toContain(".rp-nav .darkly-audience");
+      expect(themeCss).not.toContain("position: fixed;\n  left: 1.25rem");
       const manifest = JSON.parse(
         await readFile(join(siteDir, ".darkly-manifest.json"), "utf8"),
       ) as { files: string[] };
       expect(manifest.files).toContain("darkly-audience.tsx");
+      expect(manifest.files).toContain("theme/index.tsx");
       await expect(stat(join(siteDir, "darkly-audience.tsx"))).resolves.toBeDefined();
+      await expect(stat(join(siteDir, "theme/index.tsx"))).resolves.toBeDefined();
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }

@@ -86,10 +86,10 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   in Rspress or relative paths in mdBook, and `scan` validates the target source,
   file, and anchor.
 - **Audience views:** classify pages with lightweight `audience` frontmatter or
-  `source.audience_defaults` globs. Rspress adds an audience switcher that
-  filters sidebar navigation without changing canonical page URLs, mdBook groups
-  chapters into configured audience parts, and `scan`/audit reports missing or
-  invalid audience metadata.
+  `source.audience_defaults` globs. Rspress adds an audience switcher in the top
+  navigation that filters sidebar navigation without changing canonical page
+  URLs, mdBook groups chapters into configured audience parts, and `scan`/audit
+  reports missing or invalid audience metadata.
 - **Deterministic architecture diagrams:** detects workspace manifests,
   `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
   `docker-compose.yml` files and generates workspace dependency graphs,
@@ -304,8 +304,9 @@ tabs = [
 When `required = true`, missing or invalid audience metadata produces an
 `audience/missing` or `audience/invalid` warning in `darkly scan` and the
 Rspress **Audit** page while rendering continues with the fallback. In Rspress,
-an audience switcher filters sidebar navigation while every page keeps its
-canonical URL. With the mdBook target, `viewer.mdbook.audience_as = "parts"`
+an audience switcher in the top navigation filters sidebar navigation while
+every page keeps its canonical URL. With the mdBook target,
+`viewer.mdbook.audience_as = "parts"`
 (the default) groups `SUMMARY.md` chapters into parts in the configured tab
 order and labels.
 

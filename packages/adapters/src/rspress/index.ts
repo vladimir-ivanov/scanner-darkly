@@ -594,16 +594,7 @@ function rspressConfig(site: RspressSite, siteDir: string): string {
     ...(site.outDir ? { builderConfig: { output: { cleanDistPath: true } } } : {}),
     ...(site.audience
       ? {
-          globalUIComponents: [
-            [
-              join(siteDir, "darkly-audience.tsx"),
-              {
-                tabs: site.audience.tabs,
-                routes: audienceRouteMap(site),
-                base: site.base,
-              },
-            ],
-          ],
+          themeDir: join(siteDir, "theme"),
         }
       : {}),
     themeConfig: {
@@ -719,6 +710,30 @@ export default function DarklyAudience({ tabs = [], routes = {}, base = "/" }) {
         </button>
       ))}
     </div>
+  );
+}
+`;
+}
+
+function generatedThemeIndex(site: RspressSite): string {
+  const audienceProps = {
+    tabs: site.audience?.tabs ?? [],
+    routes: audienceRouteMap(site),
+    base: site.base,
+  };
+  return `import { Layout as OriginalLayout } from "@rspress/core/theme-original";
+import DarklyAudience from "../darkly-audience";
+
+export * from "@rspress/core/theme-original";
+
+const audience = ${JSON.stringify(audienceProps)};
+
+export function Layout(props) {
+  return (
+    <OriginalLayout
+      {...props}
+      beforeRightNavItems={<DarklyAudience {...audience} />}
+    />
   );
 }
 `;
@@ -1118,7 +1133,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     "rspress.config.mjs",
     "darkly-theme.css",
     ".darkly-manifest.json",
-    ...(stagingSite.audience ? ["darkly-audience.tsx"] : []),
+    ...(stagingSite.audience ? ["darkly-audience.tsx", "theme/index.tsx"] : []),
     ...stagingSite.pages.map((page) => `docs/${stagedPath(page)}`),
     ...(stagingSite.assets ?? []).map((asset) => `public/${publicAssetPath(stagingSite, asset)}`),
     `docs/${auditPagePath(stagingSite)}`,
@@ -1177,6 +1192,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   await writeIfChanged(join(siteDir, "darkly-theme.css"), darklyThemeCss);
   if (stagingSite.audience) {
     await writeIfChanged(join(siteDir, "darkly-audience.tsx"), generatedAudienceComponent());
+    await writeIfChanged(join(siteDir, "theme", "index.tsx"), generatedThemeIndex(stagingSite));
   }
   await writeIfChanged(join(siteDir, "rspress.config.mjs"), rspressConfig(stagingSite, siteDir));
   await writeIfChanged(

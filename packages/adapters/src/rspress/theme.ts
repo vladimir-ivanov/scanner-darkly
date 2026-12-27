@@ -182,26 +182,33 @@ body {
 }
 
 .darkly-audience {
-  position: fixed;
-  left: 1.25rem;
-  bottom: 1.25rem;
-  z-index: 40;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.35rem;
+  gap: 0.2rem;
+  padding: 0.22rem;
   border: 1px solid var(--rp-c-divider-light);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--rp-c-bg-soft) 92%, transparent);
-  box-shadow: var(--rp-shadow-2);
-  backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--rp-c-bg-soft) 88%, transparent);
+  box-shadow: var(--rp-shadow-1);
+  white-space: nowrap;
+}
+
+.rp-nav .darkly-audience {
+  margin-inline: 0.25rem 0.75rem;
+}
+
+.rp-nav-screen .darkly-audience {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0 0 0.75rem;
+  white-space: normal;
 }
 
 .darkly-audience__label {
-  padding-inline: 0.55rem;
+  padding-inline: 0.45rem 0.25rem;
   color: var(--rp-c-text-2);
   font-family: var(--rp-font-family-mono);
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -213,9 +220,9 @@ body {
   color: var(--rp-c-text-2);
   cursor: pointer;
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.35rem 0.7rem;
+  padding: 0.28rem 0.6rem;
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
@@ -239,12 +246,8 @@ body {
 }
 
 @media (max-width: 640px) {
-  .darkly-audience {
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: 0.75rem;
-    overflow-x: auto;
-    justify-content: flex-start;
+  .rp-nav-screen .darkly-audience {
+    max-width: 100%;
   }
 
   .darkly-audience__label {
