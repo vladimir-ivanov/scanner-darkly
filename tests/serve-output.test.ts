@@ -179,7 +179,7 @@ exclude = []
         expect(quiet.output.stdout).toContain(expectedUrl);
         expect(quiet.output.stdout).not.toContain("Rspress v");
         expect(quiet.output.stdout).not.toContain("start   build");
-        const styles = await fetch(`http://127.0.0.1:${quietPort}/static/css/styles.css`);
+        const styles = await fetch(new URL("static/css/styles.css", expectedUrl));
         const stylesheet = await styles.text();
         expect(stylesheet).toContain("#087e8b");
         expect(stylesheet).toContain("#121b35");
