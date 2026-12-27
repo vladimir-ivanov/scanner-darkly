@@ -25,6 +25,7 @@ import { darklyThemeCss } from "./theme.js";
 
 export interface RspressPage extends ScannedDocument {
   sourceName: string;
+  sourceLabel?: string;
   mount: string;
   title: string;
   sourceUrl?: string;
@@ -75,6 +76,7 @@ export interface SidebarItem {
 
 interface SidebarNode {
   name: string;
+  label?: string;
   sourceRoot?: boolean;
   transparent?: boolean;
   indexPage?: RspressPage;
@@ -359,17 +361,53 @@ function pageItem(page: RspressPage, suffix?: string): SidebarItem {
   };
 }
 
+function formatMountSegment(segment: string): string {
+  const acronyms = new Map([
+    ["api", "API"],
+    ["cli", "CLI"],
+    ["sdk", "SDK"],
+    ["ui", "UI"],
+  ]);
+  const value = segment.replaceAll(/[-_]+/g, " ").trim();
+  if (!value) return segment;
+  if (/[A-Z]/.test(value)) return value;
+  return value
+    .split(/\s+/)
+    .map((word) => acronyms.get(word) ?? `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(" ");
+}
+
 function createSidebarTree(pages: RspressPage[]): SidebarNode {
   const root: SidebarNode = { name: "", pages: [], children: new Map() };
   for (const page of pages) {
     const mount = safeRelativePath(page.mount);
     let node = root;
+    const mountSegments = mount ? mount.split("/") : [];
+    for (const segment of mountSegments.slice(0, -1)) {
+      const mountKey = `@mount:${segment}`;
+      let mountGroup = node.children.get(mountKey);
+      if (!mountGroup) {
+        mountGroup = {
+          name: formatMountSegment(segment),
+          pages: [],
+          children: new Map(),
+        };
+        node.children.set(mountKey, mountGroup);
+      }
+      node = mountGroup;
+    }
     if (mount) {
       const sourceKey = `@source:${page.sourceName}:${mount}`;
-      let sourceRoot = root.children.get(sourceKey);
+      let sourceRoot = node.children.get(sourceKey);
       if (!sourceRoot) {
-        sourceRoot = { name: page.sourceName, sourceRoot: true, pages: [], children: new Map() };
-        root.children.set(sourceKey, sourceRoot);
+        sourceRoot = {
+          name: page.sourceLabel ?? page.sourceName,
+          ...(page.sourceLabel ? { label: page.sourceLabel } : {}),
+          sourceRoot: true,
+          pages: [],
+          children: new Map(),
+        };
+        node.children.set(sourceKey, sourceRoot);
       }
       node = sourceRoot;
     }
@@ -481,7 +519,7 @@ function renderSidebarNode(node: SidebarNode, depth: number, maxDepth: number): 
     }
   }
 
-  const title = node.indexPage?.title ?? node.name.replaceAll("-", " ");
+  const title = node.label ?? node.indexPage?.title ?? node.name.replaceAll("-", " ");
   if (items.length === 0 && node.indexPage) {
     return pageItem({ ...node.indexPage, title });
   }

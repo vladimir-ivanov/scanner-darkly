@@ -1,5 +1,14 @@
 export { ConfigError, loadConfig, parseConfig } from "./config/load.js";
 export { configSchema, type DarklyConfig } from "./config/schema.js";
+export {
+  discoverSources,
+  formatDiscoveredSourcesToml,
+  type DiscoveredSource,
+  type DiscoveryExistingSource,
+  type DiscoveryInput,
+  type DiscoveryOptions,
+  type DiscoveryResult,
+} from "./discovery.js";
 export { scanLocalSource, type ScannedDocument } from "./scan/discover.js";
 export { filterShortReadmes } from "./scan/readme-filter.js";
 export {

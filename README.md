@@ -25,6 +25,11 @@ Use Scanner Darkly when you want to:
   checkouts and optional shallow/sparse fetching.
 - **Combine repositories:** mount several `[[sources]]` into one documentation
   tree with deterministic navigation and ordering.
+- **Reviewable source discovery:** run `darkly discover` against generic YAML or
+  JSON catalogs (including Backstage catalog entities) or explicit workspace
+  folders to generate editable `[[sources]]` candidates. Discovery suggests
+  names, labels, mounts, and Git refs without assuming a language or stack; it
+  never infers audience metadata or navigation from workspace layout.
 - **Handle real repository Markdown:** repair provider-specific links, convert
   GitHub/ADO callouts, sanitize frontmatter, rewrite out-of-scope links, and
   audit broken links, anchors, and missing assets.
@@ -113,7 +118,8 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   assets, and audience warnings.
 - **Navigation and build controls:** UI/CLI controls for maximum depth,
   transparent directories, collapsed directory chains, `--min-readme-words`,
-  static builds, `--output`, local serve with live reload, and static preview.
+  custom source labels, mount-derived nested sidebar groups, static builds,
+  `--output`, local serve with live reload, and static preview.
 
 The default `darkly.toml` scans this repository's own Markdown, so the docs
 site is also the first real example of Scanner Darkly. GitHub repositories can
@@ -157,6 +163,54 @@ npm run darkly -- serve --verbose
 Darkly stages Markdown before starting Rspress. Editing, adding, or removing
 source Markdown updates the staged site while its server is running. Build it
 with `npm run build`.
+
+### Documentation source discovery
+
+Generate reviewable `[[sources]]` candidates from an existing service catalog or
+a workspace containing Git checkouts instead of writing multi-repo
+configuration by hand:
+
+```sh
+# Preview candidates from a YAML/JSON catalog (Backstage catalogs work too).
+npm run darkly -- discover --catalog catalog-info.yaml --mount-prefix /services
+
+# Discover local Git repositories in a workspace folder.
+npm run darkly -- discover --workspace ../repos --mount-prefix /services
+
+# Append reviewed candidates to darkly.toml after editing or accepting them.
+npm run darkly -- discover --catalog catalog-info.yaml --mount-prefix /services --write
+```
+
+By default, `discover` prints TOML candidate blocks to stdout so you can review
+and edit `name`, `label`, `url`/`path`, `ref`, `subdir`, and `mount` before
+saving. Use `--json` for tooling or `--write` to append the candidates to the
+configured `darkly.toml`; `--write` validates the result and preserves existing
+configuration text. `--catalog` and `--workspace` are repeatable.
+
+Catalogs can be YAML or JSON, including simple top-level `services`, `sources`,
+`repositories`, `repos`, `projects`, `components`, `packages`, or `entries`
+lists/maps, string location entries, and Backstage `catalog-info.yaml` entities
+with `backstage.io/source-location` or `backstage.io/managed-by-location`
+annotations. Provider URLs on GitHub, GitLab, Bitbucket, and Azure DevOps are
+unwrapped into repository URL, `ref`, and documentation `subdir` candidates.
+Workspace discovery treats the folder itself or nested Git checkouts as
+candidate sources and uses folder names only as naming hints.
+
+Discovery is deliberately configuration ingestion rather than framework
+detection:
+
+- Inputs are explicit, and the generated TOML is a reviewable draft—not a
+  committed decision. Reviewers remain in control of display labels, mounts,
+  refs, and subdirectories.
+- It is language- and stack-agnostic. Catalogs and workspace folders do not need
+  Java, Python, JavaScript, or any other language manifest.
+- It never invents `audience_defaults`, audience tabs, or page metadata, and it
+  never derives narration or navigation from an IDE workspace layout.
+- Navigation follows the reviewed configuration. Rspress groups mounted sources
+  by mount segments (`/services/orders` becomes **Services > Orders**) and uses
+  each source's optional `label` as its editable display title. Existing source
+  locations are skipped, and colliding names or suggested mounts are suffixed
+  deterministically.
 
 ### Architecture diagrams
 
@@ -411,7 +465,9 @@ keeping their URLs unchanged; a transparent directory's README is shown under
 its own title as a navigation group, with sibling pages beneath it. Even a
 single sibling file remains nested under that group. Collapsed directory
 chains use the README title when present and do not add directory-name
-prefixes.
+prefixes. Set an optional `label = "Orders"` on any `[[sources]]` entry to
+override its navigation display title, and use mount segments to organize
+sources into nested groups.
 `nav.collapse_chains = true` folds single-child directories without a README
 into one navigation group. The repository config uses a depth limit of three
 and enables both options.

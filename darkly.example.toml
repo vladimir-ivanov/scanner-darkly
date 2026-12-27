@@ -11,6 +11,8 @@ port = 3000
 
 [[sources]]
 name = "project"
+# Optional navigation display title; defaults to a label derived from name.
+# label = "Project Docs"
 path = "."
 mount = "/"
 include = ["**/*.md", "**/*.mdx"]

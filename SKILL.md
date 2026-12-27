@@ -1,6 +1,6 @@
 ---
 name: scanner-darkly
-description: Inspect Markdown documentation across local or remote Git repositories, scaffold darkly.toml, audit links, and export deterministic LLM context with Scanner Darkly. Use when exploring another repository's docs without polluting the workspace, configuring Scanner Darkly, or collecting documentation context for a task.
+description: Inspect Markdown documentation across local or remote Git repositories, discover candidate sources, scaffold darkly.toml, audit links, and export deterministic LLM context with Scanner Darkly. Use when exploring another repository's docs without polluting the workspace, configuring Scanner Darkly, or collecting documentation context for a task.
 ---
 
 # Scanner Darkly
@@ -64,8 +64,14 @@ Package READMEs link automatically; tag other docs with frontmatter `packages: [
 ## Workflow 2: Scaffold or refine `darkly.toml`
 
 1. Inspect the repository layout for documentation roots (`docs/`, `packages/*`, `crates/*`, `src/`) and structural files (`package.json` workspaces, `Cargo.toml`, `schema.prisma`, `*.sql`, `docker-compose.yml`).
-2. Create a starter configuration with `darkly init` (use `--non-interactive` in CI), or write `darkly.toml` directly.
-3. Validate with `darkly config check darkly.toml`, then preview with `darkly serve --config darkly.toml`.
+2. For a multi-repo site, run `darkly discover` with any existing catalog or an explicit workspace folder to generate reviewable `[[sources]]` candidates:
+   ```sh
+   darkly discover --catalog catalog-info.yaml --mount-prefix /services
+   darkly discover --workspace ../repos --mount-prefix /services --write
+   ```
+   Review and edit `name`, `label`, `url`/`path`, `ref`, `subdir`, and `mount` before saving; omitting `--write` only prints candidates. Discovery is language-agnostic and never infers audience metadata or navigation from workspace layout.
+3. Create a starter configuration with `darkly init` (use `--non-interactive` in CI), or write `darkly.toml` directly.
+4. Validate with `darkly config check darkly.toml`, then preview with `darkly serve --config darkly.toml`.
 
 A practical configuration template:
 
@@ -84,6 +90,8 @@ port = 3000
 
 [[sources]]
 name = "project"
+# Optional navigation display title; defaults to a label derived from name.
+# label = "Project Docs"
 path = "."
 mount = "/"
 include = ["**/*.md", "**/*.mdx"]
@@ -123,7 +131,7 @@ fallback = "consume"
 
 Configuration rules that matter:
 
-- Every `[[sources]]` entry needs exactly one of `path` or `url`, plus a unique `name`; `mount` sets its URL prefix.
+- Every `[[sources]]` entry needs exactly one of `path` or `url`, plus a unique `name`; `mount` sets its URL prefix and nested sidebar grouping, and optional `label` sets its navigation display title.
 - Use `nav.transparent` to hide structural directory levels such as `src`, and `nav.collapse_chains = true` to fold single-child directories in navigation.
 - Only list diagram generators that match detected files: `workspace-deps` for package/Cargo workspaces, `repo-map` for multiple sources, `prisma-erd` for Prisma or SQL schemas, and `service-topology` for Docker Compose.
 - Audience views use frontmatter `audience: consume|contribute|guideline`, then ordered `audience_defaults` globs, then `audience.fallback`. Missing or invalid metadata warns during `scan`/audit when `audience.required = true`. Rspress filters the sidebar with canonical URLs; mdBook emits audience parts in `SUMMARY.md`.
@@ -133,6 +141,7 @@ Configuration rules that matter:
 ## Useful commands
 
 - `darkly init [--config <file>]` — create a starter `darkly.toml`.
+- `darkly discover --catalog <file> --workspace <directory> [--mount-prefix <path>] [--write] [--json]` — generate reviewable `[[sources]]` candidates from catalogs or workspace repositories.
 - `darkly config check [file]` — validate a configuration file.
 - `darkly scan [--source <url>]... [--json]` — validate Markdown links without staging a viewer.
 - `darkly serve [--source <url>]...` — stage and live-serve documentation.
@@ -144,6 +153,7 @@ Configuration rules that matter:
 ## Guardrails
 
 - Prefer `--source` builds or `darkly export --llm` over cloning external repositories into the user's workspace.
+- Use `darkly discover` output as editable candidates only; review names, labels, refs, subdirs, and mounts before `--write`, and do not infer audience metadata or navigation from workspace layout.
 - Do not invent credentials or commit tokens into configuration files.
 - Generated sites include the source documentation; respect its license before publishing or redistributing output.
 - Keep `@darkly/core` deterministic and free of LLM/vendor SDK dependencies when extending the project.

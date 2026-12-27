@@ -69,6 +69,36 @@ npm run darkly -- build --source https://github.com/biomejs/biome --ref main --m
 npm run darkly -- serve --source https://github.com/biomejs/biome --ref main --min-readme-words 20
 ```
 
+## Discovering candidate sources
+
+`darkly discover` derives reviewable `[[sources]]` candidates from explicit
+catalog files or workspace folders:
+
+```sh
+npm run darkly -- discover --catalog catalog-info.yaml --mount-prefix /services
+npm run darkly -- discover --workspace ../repos --mount-prefix /services --json
+npm run darkly -- discover --workspace ../repos --mount-prefix /services --write
+```
+
+`--catalog` accepts generic YAML/JSON lists or maps (`services`, `sources`,
+`repositories`, `repos`, `projects`, `components`, `packages`, or `entries`),
+string locations, and Backstage `catalog-info.yaml` entities with source
+location annotations. `--workspace` searches an explicit folder for Git
+checkouts. Both options are repeatable. Provider tree/blob/src URLs are
+normalized into `url`, `ref`, and `subdir` hints, and workspace folder names are
+used only as naming hints for `name` and `label`.
+
+Candidates print as TOML by default for review before saving. `--write` appends
+them to the configured `darkly.toml`, preserves existing text, validates the
+result, skips already-configured repository locations and refs, and suffixes
+colliding names or suggested mounts. `--json` emits candidates for tooling and
+cannot be combined with `--write`.
+
+Discovery does not assume a language or stack, does not generate audience
+metadata, and does not derive navigation from workspace layout. Reviewers can
+edit `name`, `label`, `url`/`path`, `ref`, `subdir`, and `mount`; the saved
+mount segments and optional source `label` drive Rspress navigation grouping.
+
 ## Contributing
 
 Keep process and filesystem side effects in the CLI or adapter boundary. Report

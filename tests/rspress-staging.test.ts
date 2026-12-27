@@ -514,4 +514,60 @@ describe("Rspress staging", () => {
     });
     expect(JSON.stringify(sidebar)).not.toMatch(/"\[platform\]/);
   });
+
+  it("groups mounted sources by mount path and uses editable source labels", () => {
+    const workspacePage = (
+      sourceName: string,
+      sourceLabel: string,
+      mount: string,
+      relPath: string,
+    ): RspressPage => ({
+      relPath,
+      content: `# ${relPath}\n`,
+      sourceName,
+      sourceLabel,
+      mount,
+      title: relPath.replace(/\.md$/, ""),
+    });
+    const sidebar = buildRspressSidebar(
+      [
+        workspacePage("orders", "Orders", "/services/orders", "API.md"),
+        workspacePage("orders", "Orders", "/services/orders", "Runbook.md"),
+        workspacePage("payments", "Payments", "/services/payments", "API.md"),
+        workspacePage("payments", "Payments", "/services/payments", "Runbook.md"),
+        workspacePage("platform", "Platform", "/platform", "Deployment.md"),
+        workspacePage("platform", "Platform", "/platform", "Observability.md"),
+      ],
+      4,
+    );
+
+    expect(sidebar).toEqual([
+      {
+        text: "Services",
+        items: [
+          {
+            text: "Orders",
+            items: [
+              { text: "API", link: "/services/orders/API/" },
+              { text: "Runbook", link: "/services/orders/Runbook/" },
+            ],
+          },
+          {
+            text: "Payments",
+            items: [
+              { text: "API", link: "/services/payments/API/" },
+              { text: "Runbook", link: "/services/payments/Runbook/" },
+            ],
+          },
+        ],
+      },
+      {
+        text: "Platform",
+        items: [
+          { text: "Deployment", link: "/platform/Deployment/" },
+          { text: "Observability", link: "/platform/Observability/" },
+        ],
+      },
+    ]);
+  });
 });

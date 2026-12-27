@@ -76,9 +76,14 @@ export function ArchitectureDiagram() {
 
 ## Boundaries
 
-The core handles plain data and deterministic discovery. The CLI owns local
-source watching, while the adapter owns Rspress staging and process startup.
-The [workspace package guide](../packages/README.md) explains the package
+The core handles plain data and deterministic discovery, including parsing
+generic catalogs and returning reviewable source candidates from explicit
+workspace folders. The CLI owns config writes, local source watching, and
+process startup, while the adapter owns Rspress staging. Discovery never writes
+`darkly.toml` or infers audience metadata or navigation; the CLI only appends
+reviewed candidates when `--write` is passed, and navigation is derived from the
+saved mounts and optional source labels. The
+[workspace package guide](../packages/README.md) explains the package
 responsibilities.
 
 The diagram is an MDX-rendered React component with inline SVG; it does not use

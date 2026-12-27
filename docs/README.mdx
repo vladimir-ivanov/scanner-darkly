@@ -128,6 +128,18 @@ audience: consume
       nodes and the documentation to review.
     </p>
   </div>
+  <div
+    style={{ border: "1px solid var(--rp-c-divider-light)", borderRadius: "16px", padding: "22px" }}
+  >
+    <div style={{ color: "#0891b2", fontSize: "13px", fontWeight: 700, letterSpacing: "0.1em" }}>
+      05 · DISCOVER
+    </div>
+    <h3 style={{ marginBottom: "8px" }}>Review source candidates</h3>
+    <p style={{ margin: 0 }}>
+      Generate editable <code>[[sources]]</code> entries from generic catalogs or workspace
+      checkouts, then review labels, refs, and mounts before saving.
+    </p>
+  </div>
 </div>
 
 ## See it in action
@@ -145,6 +157,23 @@ npm run darkly -- build --source https://github.com/biomejs/biome --ref main
 ```
 
 The site updates as local Markdown changes. Git sources are cached, and generated files stay under `.darkly/`.
+
+## Curate a multi-repo site
+
+`darkly discover` turns existing catalogs and workspace checkouts into
+reviewable configuration instead of framework-specific setup:
+
+```sh
+npm run darkly -- discover --catalog catalog-info.yaml --mount-prefix /services
+npm run darkly -- discover --workspace ../repos --mount-prefix /services --write
+```
+
+Candidates print to stdout for review by default; `--write` appends them to
+`darkly.toml` after validation. Discovery is language-agnostic, accepts generic
+YAML/JSON catalogs and Backstage entities, and leaves `name`, `label`, `ref`,
+`subdir`, and `mount` editable. It never infers audience metadata or navigation
+from workspace layout: navigation comes from the reviewed mounts and source
+labels, so `/services/orders` becomes **Services > Orders** in the sidebar.
 
 ## Find your way around
 

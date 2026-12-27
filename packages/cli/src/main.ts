@@ -24,14 +24,17 @@ import {
 } from "@darkly/adapters";
 import {
   buildImpactModel,
+  discoverSources,
   filterShortReadmes,
   detectArtifacts,
+  formatDiscoveredSourcesToml,
   generateEntityRelationshipGraph,
   generateLlmExport,
   generateRepositoryGraph,
   generateServiceTopologyGraph,
   generateWorkspaceDependencyGraph,
   loadConfig,
+  parseConfig,
   queryImpact,
   resolveAudience,
   scanLocalSource,
@@ -450,6 +453,7 @@ function configuredSources(
           usedNames.add(name);
           return {
             name,
+            label: undefined,
             url: override.url,
             path: undefined,
             ref: override.ref ?? "HEAD",
@@ -744,6 +748,7 @@ async function prepareSite(
     const sourcePages = documents.map((document) => ({
       ...document,
       sourceName: source.name,
+      ...(source.label ? { sourceLabel: source.label } : {}),
       mount: source.mount,
       title: inferPageTitle(document.content, document.relPath),
       audience: resolveAudience(
@@ -1106,6 +1111,106 @@ program
       process.exitCode = 1;
     }
   });
+
+program
+  .command("discover")
+  .description("Generate reviewable [[sources]] candidates from catalogs or workspace repositories")
+  .option("-c, --config <file>", "configuration file", defaultConfigPath)
+  .option(
+    "--catalog <file>",
+    "service catalog file (YAML, JSON, or Backstage catalog) (repeatable)",
+    collectOptionValue,
+    [],
+  )
+  .option(
+    "--workspace <directory>",
+    "workspace folder containing Git repositories (repeatable)",
+    collectOptionValue,
+    [],
+  )
+  .option("--mount-prefix <path>", "prefix for suggested mounts", "/")
+  .option("--write", "append new candidate sources to the configuration file")
+  .option("--json", "emit candidates as JSON")
+  .action(
+    async ({
+      config: configPath,
+      catalog,
+      workspace,
+      mountPrefix,
+      write,
+      json,
+    }: {
+      config: string;
+      catalog: string[];
+      workspace: string[];
+      mountPrefix: string;
+      write?: boolean;
+      json?: boolean;
+    }) => {
+      try {
+        if (catalog.length === 0 && workspace.length === 0) {
+          throw new Error("Specify at least one --catalog or --workspace.");
+        }
+        if (write && json) {
+          throw new Error("Use either --write or --json.");
+        }
+        const absoluteConfigPath = resolve(configPath);
+        const configDirectory = dirname(absoluteConfigPath);
+        let configText = "";
+        let existingConfig: ReturnType<typeof parseConfig> | undefined;
+        try {
+          configText = await readFile(absoluteConfigPath, "utf8");
+          existingConfig = parseConfig(configText, absoluteConfigPath);
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+            throw error;
+          }
+        }
+
+        const result = await discoverSources(
+          { catalogs: catalog, workspaces: workspace },
+          {
+            configDirectory,
+            mountPrefix,
+            ...(existingConfig ? { existing: existingConfig.sources } : {}),
+          },
+        );
+        for (const warning of result.warnings) {
+          console.error(`Warning: ${warning}`);
+        }
+        if (json) {
+          console.log(JSON.stringify(result.sources, null, 2));
+          return;
+        }
+        if (result.sources.length === 0) {
+          console.log("No new sources discovered.");
+          return;
+        }
+
+        const block = formatDiscoveredSourcesToml(result.sources);
+        if (!write) {
+          console.log(block);
+          return;
+        }
+        const separator =
+          configText.length === 0
+            ? ""
+            : configText.endsWith("\n\n")
+              ? ""
+              : configText.endsWith("\n")
+                ? "\n"
+                : "\n\n";
+        const next = `${configText}${separator}${block}\n`;
+        parseConfig(next, absoluteConfigPath);
+        await mkdir(configDirectory, { recursive: true });
+        await writeFile(absoluteConfigPath, next, "utf8");
+        console.log(`Added ${result.sources.length} source(s) to ${absoluteConfigPath}`);
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+      }
+    },
+  );
 
 program
   .command("scan")

@@ -7,6 +7,8 @@ audience: contribute
 
 - `config/` parses TOML and validates the supported schema.
 - `scan/` discovers local Markdown files and returns source-relative paths.
+- `discovery.ts` parses generic catalogs and explicit workspace folders into
+  reviewable `[[sources]]` candidates.
 - `index.ts` exposes the public, viewer-neutral API.
 
 ## Contribution checklist

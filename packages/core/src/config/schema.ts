@@ -5,6 +5,7 @@ const audienceSchema = z.enum(["consume", "contribute", "guideline"]);
 const sourceSchema = z
   .object({
     name: z.string().min(1),
+    label: z.string().min(1).optional(),
     url: z.string().min(1).optional(),
     path: z.string().min(1).optional(),
     ref: z.string().min(1).default("HEAD"),
