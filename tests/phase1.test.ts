@@ -71,6 +71,44 @@ describe("Phase 1 validation", () => {
     expect(findings).toEqual([]);
   });
 
+  it("validates and reports cross-source links and anchors", () => {
+    const findings = validateScannedPages([
+      {
+        sourceName: "docs",
+        mount: "/docs",
+        relPath: "README.md",
+        content: [
+          "# Docs",
+          "",
+          "[Guide](source:backend/docs/guide.md#setup)",
+          "[Missing page](source:backend/docs/missing.md)",
+          "[Unknown source](source:frontend/README.md)",
+          "[Missing anchor](source:backend/docs/guide.md#nope)",
+          "[Escape](source:backend/../secret.md)",
+        ].join("\n"),
+      },
+      {
+        sourceName: "backend",
+        mount: "/backend",
+        relPath: "docs/guide.md",
+        content: "# Guide\n\n## Setup\n",
+      },
+    ]);
+
+    expect(findings.map((finding) => finding.rule)).toEqual([
+      "link/broken",
+      "link/broken",
+      "anchor/missing",
+      "link/broken",
+    ]);
+    expect(findings.map((finding) => finding.message)).toEqual([
+      'Broken cross-source link "source:backend/docs/missing.md".',
+      'Broken cross-source link "source:frontend/README.md": unknown source "frontend".',
+      'Missing anchor "#nope" in "backend:docs/guide.md".',
+      'Invalid cross-source link "source:backend/../secret.md": path escapes its source.',
+    ]);
+  });
+
   it("uses a deterministic mdBook heading id and suffixes duplicates", () => {
     const seen = new Map<string, number>();
     expect(mdBookHeadingId("Getting Started!", seen)).toBe("getting-started");
@@ -99,6 +137,32 @@ describe("mdBook Phase 1 staging", () => {
       await expect(stat(join(siteDir, "src/demo/guide.md"))).resolves.toBeDefined();
       await expect(stat(join(siteDir, "src/demo/README.md"))).resolves.toBeDefined();
       await expect(stat(join(siteDir, "src/demo/components.mdx"))).rejects.toBeDefined();
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rewrites cross-source links to relative staged Markdown paths", async () => {
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-mdbook-links-"));
+    try {
+      await stageMdBook(siteDir, {
+        title: "Demo",
+        pages: [
+          {
+            ...page("README.md", "# Demo\n\n[Backend](source:backend/docs/guide.md#setup)\n"),
+          },
+          {
+            relPath: "docs/guide.md",
+            content: "# Guide\n\n## Setup\n",
+            sourceName: "backend",
+            mount: "/backend",
+            title: "Backend guide",
+          },
+        ],
+      });
+
+      const content = await readFile(join(siteDir, "src/demo/README.md"), "utf8");
+      expect(content).toContain("[Backend](../backend/docs/guide.md#setup)");
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }

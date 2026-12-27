@@ -1,3 +1,5 @@
+import { mountedPageRoute } from "../links.js";
+
 export interface LlmExportPage {
   sourceName: string;
   mount: string;
@@ -16,19 +18,8 @@ export interface LlmExportResult {
   llmsFullTxt: string;
 }
 
-function trimSlashes(value: string): string {
-  return value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
-}
-
 export function mountedPagePath(page: Pick<LlmExportPage, "mount" | "relPath">): string {
-  const mount = trimSlashes(page.mount);
-  const relPath = trimSlashes(page.relPath);
-  const stagedPath = relPath
-    .replace(/(^|\/)README(?=\.mdx?$)/i, "$1index")
-    .replace(/\.mdx?$/i, "")
-    .replace(/(^|\/)index$/i, "");
-  const route = [mount, stagedPath.replace(/^\/+|\/+$/g, "")].filter(Boolean).join("/");
-  return route ? `/${route}/` : "/";
+  return mountedPageRoute(page);
 }
 
 function stripFrontmatter(content: string): string {

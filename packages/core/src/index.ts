@@ -28,4 +28,16 @@ export {
   type LlmExportPage,
   type LlmExportResult,
 } from "./export/llm.js";
+export {
+  appendSourceLinkSuffix,
+  createPageLinkIndex,
+  mountedPageRoute,
+  resolveSourceLink,
+  rewriteSourceLinks,
+  type LinkablePage,
+  type PageLinkIndex,
+  type ResolvedSourceLink,
+  type SourceLinkReference,
+  type SourceLinkResolution,
+} from "./links.js";
 export { validateScannedPages, type Finding, type ValidationPage } from "./scan/validate.js";

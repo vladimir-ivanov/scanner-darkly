@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { spawn } from "node:child_process";
+import { appendSourceLinkSuffix, createPageLinkIndex, rewriteSourceLinks } from "@darkly/core";
 import type { RspressPage } from "../rspress/index.js";
 
 export interface MdBookSite {
@@ -35,14 +36,24 @@ export function stageMdBook(siteDir: string, site: MdBookSite): Promise<void> {
   return (async () => {
     await mkdir(join(siteDir, "src"), { recursive: true });
     const srcDir = join(siteDir, "src");
+    const linkIndex = createPageLinkIndex(site.pages);
+    const stagedPath = (page: RspressPage): string =>
+      posix.join(safeRelativePath(page.mount), safeRelativePath(page.relPath));
     for (const page of site.pages) {
       if (/\.mdx$/i.test(page.relPath)) continue;
-      const mount = safeRelativePath(page.mount);
-      const sourcePath = safeRelativePath(page.relPath);
-      const destination = join(srcDir, mount, sourcePath);
+      const destination = join(srcDir, stagedPath(page));
       await mkdir(dirname(destination), { recursive: true });
+      const currentPath = stagedPath(page);
+      const content = rewriteSourceLinks(page.content, linkIndex, (resolution) => {
+        const target = resolution.page;
+        if (/\.mdx$/i.test(target.relPath)) return undefined;
+        const targetPath = stagedPath(target);
+        const relativePath =
+          posix.relative(posix.dirname(currentPath), targetPath) || posix.basename(targetPath);
+        return `${relativePath}${appendSourceLinkSuffix(resolution.reference)}`;
+      });
       const previous = await readFile(destination, "utf8").catch(() => undefined);
-      if (previous !== page.content) await writeFile(destination, page.content);
+      if (previous !== content) await writeFile(destination, content);
     }
 
     const summary = [

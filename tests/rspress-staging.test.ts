@@ -72,6 +72,37 @@ describe("Rspress staging", () => {
     }
   });
 
+  it("rewrites cross-source links to mounted routes while preserving anchors", async () => {
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-cross-links-"));
+    try {
+      await stageRspress(siteDir, {
+        title: "Demo Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [
+          page(
+            "README.md",
+            "# Demo\n\n[Backend](source:backend/docs/guide.md#setup)\n\n`[code](source:backend/docs/guide.md)`\n",
+          ),
+          {
+            relPath: "docs/guide.md",
+            content: "# Guide\n\n## Setup\n",
+            sourceName: "backend",
+            mount: "/backend",
+            title: "Backend guide",
+          },
+        ],
+      });
+
+      const content = await readFile(join(siteDir, "docs/demo/index.md"), "utf8");
+      expect(content).toContain("[Backend](/backend/docs/guide/#setup)");
+      expect(content).toContain("`[code](source:backend/docs/guide.md)`");
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
+  });
+
   it("labels remote-source homepages and preserves Scanner Darkly branding for its own docs", async () => {
     const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-"));
     const site = {

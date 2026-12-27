@@ -1,4 +1,5 @@
 import { posix, relative, sep } from "node:path";
+import { createPageLinkIndex, resolveSourceLink } from "../links.js";
 
 export interface Finding {
   id: string;
@@ -62,6 +63,7 @@ function finding(
 export function validateScannedPages(pages: ValidationPage[]): Finding[] {
   const findings: Finding[] = [];
   const exactKeys = new Map(pages.map((page) => [`${page.sourceName}\0${page.relPath}`, page]));
+  const linkIndex = createPageLinkIndex(pages);
   const routes = new Map<string, string>();
 
   for (const page of pages) {
@@ -90,11 +92,61 @@ export function validateScannedPages(pages: ValidationPage[]): Finding[] {
       /(!?\[[^\]]*\])\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g,
     )) {
       const rawDestination = match[2] ?? "";
-      if (
-        !rawDestination ||
-        /^[a-z][a-z\d+.-]*:/i.test(rawDestination) ||
-        rawDestination.startsWith("//")
-      ) {
+      if (!rawDestination) continue;
+      const sourceLink = match[0].startsWith("!")
+        ? undefined
+        : resolveSourceLink(rawDestination, linkIndex);
+      if (sourceLink) {
+        const line = lineNumber(page.content, match.index ?? 0);
+        if (sourceLink.status === "invalid") {
+          findings.push(
+            finding(
+              "link/broken",
+              page,
+              line,
+              `Invalid cross-source link "${rawDestination}"${
+                sourceLink.reason === "unsafe-path" ? ": path escapes its source." : "."
+              }`,
+            ),
+          );
+        } else if (sourceLink.status === "unknown-source") {
+          findings.push(
+            finding(
+              "link/broken",
+              page,
+              line,
+              `Broken cross-source link "${rawDestination}": unknown source "${sourceLink.reference.sourceName}".`,
+            ),
+          );
+        } else if (sourceLink.status === "missing") {
+          findings.push(
+            finding("link/broken", page, line, `Broken cross-source link "${rawDestination}".`),
+          );
+        } else if (sourceLink.reference.anchor) {
+          const anchor = sourceLink.reference.anchor;
+          const targetAnchors = new Set<string>();
+          const seen = new Map<string, number>();
+          for (const heading of sourceLink.page.content.matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
+            const base = headingSlug(heading[1] ?? "");
+            if (!base) continue;
+            const duplicate = seen.get(base) ?? 0;
+            seen.set(base, duplicate + 1);
+            targetAnchors.add(duplicate === 0 ? base : `${base}-${duplicate + 1}`);
+          }
+          if (!targetAnchors.has(headingSlug(anchor))) {
+            findings.push(
+              finding(
+                "anchor/missing",
+                page,
+                line,
+                `Missing anchor "#${anchor}" in "${sourceLink.page.sourceName}:${sourceLink.page.relPath}".`,
+              ),
+            );
+          }
+        }
+        continue;
+      }
+      if (/^[a-z][a-z\d+.-]*:/i.test(rawDestination) || rawDestination.startsWith("//")) {
         continue;
       }
       const [pathPart, ...anchorParts] = rawDestination.split("#");

@@ -76,6 +76,10 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
   Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
   frontmatter, and handles remote MDX imports, assets, and code-fence metadata.
+- **Cross-source links:** link between mounted sources with
+  `[label](source:<source-name>/<path>#anchor)`. Links resolve to viewer routes
+  in Rspress or relative paths in mdBook, and `scan` validates the target source,
+  file, and anchor.
 - **Deterministic architecture diagrams:** detects workspace manifests,
   `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
   `docker-compose.yml` files and generates workspace dependency graphs,

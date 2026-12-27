@@ -5,7 +5,13 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
-import type { Finding } from "@darkly/core";
+import type { Finding, PageLinkIndex } from "@darkly/core";
+import {
+  appendSourceLinkSuffix,
+  createPageLinkIndex,
+  mountedPageRoute,
+  rewriteSourceLinks,
+} from "@darkly/core";
 import { loadFrontMatter } from "@rspress/shared/node-utils";
 import type { ScannedDocument } from "@darkly/core";
 import { darklyThemeCss } from "./theme.js";
@@ -217,8 +223,17 @@ function normalizeMarkdownAlertBlocks(content: string): string {
   );
 }
 
-function rewriteReadmeLinks(content: string, page: RspressPage): string {
-  const normalized = normalizeMarkdownAlertBlocks(content);
+function rewriteReadmeLinks(
+  content: string,
+  page: RspressPage,
+  linkIndex: PageLinkIndex<RspressPage>,
+): string {
+  const normalized = rewriteSourceLinks(
+    normalizeMarkdownAlertBlocks(content),
+    linkIndex,
+    (resolution) =>
+      `${mountedPageRoute(resolution.page)}${appendSourceLinkSuffix(resolution.reference)}`,
+  );
   const lines = normalized.split(/(\r?\n)/);
   let inFence = false;
 
@@ -903,6 +918,7 @@ async function writeIfChanged(path: string, content: string): Promise<void> {
 
 export async function stageRspress(siteDir: string, site: RspressSite): Promise<void> {
   const stagingSite = stageSiteWithGeneratedHome(site);
+  const linkIndex = createPageLinkIndex(stagingSite.pages);
   const compatibilityImports = new Set<string>();
   await mkdir(siteDir, { recursive: true });
   const previous = await readManifest(siteDir);
@@ -932,7 +948,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
       page,
       compatibilityImports,
     );
-    await writeIfChanged(destination, rewriteReadmeLinks(content, page));
+    await writeIfChanged(destination, rewriteReadmeLinks(content, page, linkIndex));
   }
 
   if (compatibilityImports.size > 0) {
