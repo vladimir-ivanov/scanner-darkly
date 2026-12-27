@@ -426,34 +426,49 @@ function pathsOverlap(left: string, right: string): boolean {
   );
 }
 
+function sourceOverrides(sources: string[], ref: string, subdir: string): SourceOverride[] {
+  return sources.map((url) => ({ url, ref, subdir }));
+}
+
 function configuredSources(
   config: Awaited<ReturnType<typeof loadConfig>>,
-  override?: SourceOverride,
+  overrides: SourceOverride[] = [],
   additionalExcludes: string[] = [],
 ) {
   const defaults = config.sources[0];
-  const sources = override
-    ? [
-        {
-          name: sourceNameFromUrl(override.url),
-          url: override.url,
-          ref: override.ref ?? "HEAD",
-          subdir: override.subdir ?? ".",
-          mount: defaults?.mount ?? "/",
-          include: defaults?.include ?? ["**/*.md", "**/*.mdx"],
-          exclude: defaults?.exclude ?? [
-            "**/node_modules/**",
-            "**/target/**",
-            "**/test/**",
-            "**/tests/**",
-            "**/benches/**",
-            "**/CHANGELOG*.md",
-            "**/vendor/**",
-          ],
-          audience_defaults: defaults?.audience_defaults ?? [],
-        },
-      ]
-    : config.sources;
+  const usedNames = new Set<string>();
+  const sources =
+    overrides.length > 0
+      ? overrides.map((override) => {
+          const baseName = sourceNameFromUrl(override.url);
+          let name = baseName;
+          let suffix = 2;
+          while (usedNames.has(name)) {
+            name = `${baseName}-${suffix}`;
+            suffix += 1;
+          }
+          usedNames.add(name);
+          return {
+            name,
+            url: override.url,
+            path: undefined,
+            ref: override.ref ?? "HEAD",
+            subdir: override.subdir ?? ".",
+            mount: overrides.length === 1 ? (defaults?.mount ?? "/") : `/${name}`,
+            include: defaults?.include ?? ["**/*.md", "**/*.mdx"],
+            exclude: defaults?.exclude ?? [
+              "**/node_modules/**",
+              "**/target/**",
+              "**/test/**",
+              "**/tests/**",
+              "**/benches/**",
+              "**/CHANGELOG*.md",
+              "**/vendor/**",
+            ],
+            audience_defaults: defaults?.audience_defaults ?? [],
+          };
+        })
+      : config.sources;
   if (additionalExcludes.length === 0) return sources;
   const excludePatterns = additionalExcludes.map(normalizeExcludePattern);
   return sources.map((source) => ({
@@ -463,7 +478,7 @@ function configuredSources(
 }
 
 interface ExportSourceOptions {
-  source?: string;
+  sources: string[];
   ref: string;
   subdir: string;
   exclude: string[];
@@ -474,18 +489,14 @@ async function collectExportPages(
   configPath: string,
   options: ExportSourceOptions,
 ): Promise<{ config: Awaited<ReturnType<typeof loadConfig>>; pages: LlmExportPage[] }> {
-  const { source, ref, subdir, exclude, minReadmeWords } = options;
-  if (!source && (ref !== "HEAD" || subdir !== ".")) {
+  const { sources, ref, subdir, exclude, minReadmeWords } = options;
+  if (sources.length === 0 && (ref !== "HEAD" || subdir !== ".")) {
     throw new Error("--ref and --subdir require --source.");
   }
   const absoluteConfigPath = resolve(configPath);
   const config = await loadConfig(absoluteConfigPath);
   const configDirectory = dirname(absoluteConfigPath);
-  const selectedSources = configuredSources(
-    config,
-    source ? { url: source, ref, subdir } : undefined,
-    exclude,
-  );
+  const selectedSources = configuredSources(config, sourceOverrides(sources, ref, subdir), exclude);
   if (selectedSources.length === 0) {
     throw new Error(`No sources configured in ${absoluteConfigPath}.`);
   }
@@ -536,25 +547,21 @@ async function collectExportPages(
 }
 
 interface ImpactSourceOptions {
-  source?: string;
+  sources: string[];
   ref: string;
   subdir: string;
   exclude: string[];
 }
 
 async function collectImpactModel(configPath: string, options: ImpactSourceOptions) {
-  const { source, ref, subdir, exclude } = options;
-  if (!source && (ref !== "HEAD" || subdir !== ".")) {
+  const { sources, ref, subdir, exclude } = options;
+  if (sources.length === 0 && (ref !== "HEAD" || subdir !== ".")) {
     throw new Error("--ref and --subdir require --source.");
   }
   const absoluteConfigPath = resolve(configPath);
   const config = await loadConfig(absoluteConfigPath);
   const configDirectory = dirname(absoluteConfigPath);
-  const selectedSources = configuredSources(
-    config,
-    source ? { url: source, ref, subdir } : undefined,
-    exclude,
-  );
+  const selectedSources = configuredSources(config, sourceOverrides(sources, ref, subdir), exclude);
   if (selectedSources.length === 0) {
     throw new Error(`No sources configured in ${absoluteConfigPath}.`);
   }
@@ -664,7 +671,7 @@ program.addHelpText(
 
 async function prepareSite(
   configPath: string,
-  sourceOverride?: SourceOverride,
+  sourceOverride: SourceOverride[] = [],
   refreshGitSources = true,
   validateLinksOverride?: boolean,
   minReadmeWords = 0,
@@ -883,7 +890,7 @@ async function prepareSite(
 async function startServer(
   configPath: string,
   portOverride?: number,
-  sourceOverride?: SourceOverride,
+  sourceOverride: SourceOverride[] = [],
   validateLinksOverride?: boolean,
   minReadmeWords = 0,
   verbose = false,
@@ -1104,7 +1111,12 @@ program
   .command("scan")
   .description("Scan and validate documentation without staging or starting a viewer")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
-  .option("--source <url>", "Git repository URL to scan instead of configured sources")
+  .option(
+    "--source <url>",
+    "Git repository URL to scan instead of configured sources (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
   .option(
@@ -1119,7 +1131,7 @@ program
   .action(
     async ({
       config: configPath,
-      source,
+      source: sources,
       ref,
       subdir,
       exclude,
@@ -1128,7 +1140,7 @@ program
       minReadmeWords,
     }: {
       config: string;
-      source?: string;
+      source: string[];
       ref: string;
       subdir: string;
       exclude: string[];
@@ -1137,7 +1149,7 @@ program
       minReadmeWords?: number;
     }) => {
       try {
-        if (!source && (ref !== "HEAD" || subdir !== ".")) {
+        if (sources.length === 0 && (ref !== "HEAD" || subdir !== ".")) {
           throw new Error("--ref and --subdir require --source.");
         }
         const absoluteConfigPath = resolve(configPath);
@@ -1145,7 +1157,7 @@ program
         const configDirectory = dirname(absoluteConfigPath);
         const selectedSources = configuredSources(
           config,
-          source ? { url: source, ref, subdir } : undefined,
+          sourceOverrides(sources, ref, subdir),
           exclude,
         );
         if (selectedSources.length === 0) {
@@ -1245,7 +1257,12 @@ program
   .description("Show dependent packages, services, and documentation affected by a change")
   .argument("<target>", "package name, service name, source:name, or source path")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
-  .option("--source <url>", "Git repository URL to analyze instead of configured sources")
+  .option(
+    "--source <url>",
+    "Git repository URL to analyze instead of configured sources (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--ref <ref>", "Git branch, tag, or commit to analyze", "HEAD")
   .option("--subdir <path>", "repository subdirectory to analyze", ".")
   .option(
@@ -1260,14 +1277,14 @@ program
       target: string,
       {
         config: configPath,
-        source,
+        source: sources,
         ref,
         subdir,
         exclude,
         json,
       }: {
         config: string;
-        source?: string;
+        source: string[];
         ref: string;
         subdir: string;
         exclude: string[];
@@ -1276,7 +1293,7 @@ program
     ) => {
       try {
         const model = await collectImpactModel(configPath, {
-          ...(source ? { source } : {}),
+          sources,
           ref,
           subdir,
           exclude,
@@ -1328,7 +1345,12 @@ program
   .description("Export scanned documentation in deterministic machine-readable formats")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
   .option("--llm", "write llms.txt and llms-full.txt")
-  .option("--source <url>", "Git repository URL to export instead of configured sources")
+  .option(
+    "--source <url>",
+    "Git repository URL to export instead of configured sources (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--ref <ref>", "Git branch, tag, or commit to export", "HEAD")
   .option("--subdir <path>", "repository subdirectory to export", ".")
   .option(
@@ -1347,7 +1369,7 @@ program
     async ({
       config: configPath,
       llm,
-      source,
+      source: sources,
       ref,
       subdir,
       exclude,
@@ -1356,7 +1378,7 @@ program
     }: {
       config: string;
       llm?: boolean;
-      source?: string;
+      source: string[];
       ref: string;
       subdir: string;
       exclude: string[];
@@ -1368,7 +1390,7 @@ program
           throw new Error("Specify --llm to export llms.txt and llms-full.txt.");
         }
         const { config, pages } = await collectExportPages(configPath, {
-          ...(source ? { source } : {}),
+          sources,
           ref,
           subdir,
           exclude,
@@ -1415,7 +1437,12 @@ program
   .option("-v, --verbose", "show Rspress build output")
   .option("--no-open", "do not open a remote static build in the browser")
   .option("--output <directory>", "write the static site to this directory")
-  .option("--source <url>", "Git repository URL to scan instead of configured sources")
+  .option(
+    "--source <url>",
+    "Git repository URL to scan instead of configured sources (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
   .option(
@@ -1435,7 +1462,7 @@ program
       config: configPath,
       verbose,
       open,
-      source,
+      source: sources,
       ref,
       subdir,
       exclude,
@@ -1446,7 +1473,7 @@ program
       config: string;
       verbose?: boolean;
       open?: boolean;
-      source?: string;
+      source: string[];
       ref: string;
       subdir: string;
       exclude: string[];
@@ -1456,10 +1483,10 @@ program
     }) => {
       let temporaryOutputDir: string | undefined;
       try {
-        if (!source && (ref !== "HEAD" || subdir !== ".")) {
+        if (sources.length === 0 && (ref !== "HEAD" || subdir !== ".")) {
           throw new Error("--ref and --subdir require --source.");
         }
-        const sourceOverride = source ? { url: source, ref, subdir } : undefined;
+        const sourceOverride = sourceOverrides(sources, ref, subdir);
         const config = await loadConfig(resolve(configPath));
         if (output && config.viewer.target !== "rspress") {
           throw new Error("--output is currently supported only for Rspress builds.");
@@ -1467,7 +1494,7 @@ program
         const outputDir =
           output !== undefined
             ? resolve(output)
-            : sourceOverride && config.viewer.target === "rspress"
+            : sourceOverride.length > 0 && config.viewer.target === "rspress"
               ? await mkdtemp(join(tmpdir(), "scanner-darkly-"))
               : undefined;
         if (output === undefined) temporaryOutputDir = outputDir;
@@ -1505,7 +1532,7 @@ program
           console.log(chalk.bold.cyan(scannerDarklyWordmark));
           console.log(chalk.dim("Documentation build complete."));
           console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(staticSiteDir)}\n`);
-          if (sourceOverride && open !== false && process.stdout.isTTY) {
+          if (sourceOverride.length > 0 && open !== false && process.stdout.isTTY) {
             const previewSpinner = startSpinner("Starting static preview");
             try {
               const preview = await startRspressPreview(siteDir, config.site.base);
@@ -1565,7 +1592,12 @@ program
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
   .option("-p, --port <port>", "port to serve on (overrides config)", Number)
   .option("-v, --verbose", "show Rspress development output")
-  .option("--source <url>", "Git repository URL to scan instead of configured sources")
+  .option(
+    "--source <url>",
+    "Git repository URL to scan instead of configured sources (repeatable)",
+    collectOptionValue,
+    [],
+  )
   .option("--ref <ref>", "Git branch, tag, or commit to scan", "HEAD")
   .option("--subdir <path>", "repository subdirectory to scan", ".")
   .option(
@@ -1585,7 +1617,7 @@ program
       config: configPath,
       port,
       verbose,
-      source,
+      source: sources,
       ref,
       subdir,
       exclude,
@@ -1595,7 +1627,7 @@ program
       config: string;
       port?: number;
       verbose?: boolean;
-      source?: string;
+      source: string[];
       ref: string;
       subdir: string;
       exclude: string[];
@@ -1603,10 +1635,10 @@ program
       minReadmeWords?: number;
     }) => {
       try {
-        if (!source && (ref !== "HEAD" || subdir !== ".")) {
+        if (sources.length === 0 && (ref !== "HEAD" || subdir !== ".")) {
           throw new Error("--ref and --subdir require --source.");
         }
-        const sourceOverride = source ? { url: source, ref, subdir } : undefined;
+        const sourceOverride = sourceOverrides(sources, ref, subdir);
         await startServer(
           configPath,
           port,

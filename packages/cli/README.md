@@ -28,10 +28,15 @@ preview and open it in the browser. The command stays open until the preview
 stops; press Ctrl+C or close the terminal to stop it. Pass `--no-open` to skip
 the preview. Add `--verbose` to include Rspress build output.
 
-The `--source` option overrides sources from the config for that command.
-`--ref` accepts a branch, tag, or commit, and `--subdir` selects a directory
-inside the checkout. The same fields can be set on a `[[sources]]` config entry
-using `url`, `ref`, and `subdir`.
+The `--source` option overrides sources from the config for that command and is
+repeatable. Pass multiple repositories with `--source <url> --source <url>` for
+a one-off multi-repo site; persistent multi-repo sites should keep one
+`[[sources]]` block per repository in `darkly.toml`. A single `--source` uses
+the configured mount for a one-off preview, while multiple `--source` values
+mount each repository under its derived source name. `--ref` accepts a branch,
+tag, or commit, and `--subdir` selects a directory inside the checkout; both
+apply to every `--source` value. The same fields can be set on a `[[sources]]`
+config entry using `url`, `ref`, and `subdir`.
 
 Remote-source builds label the landing page with the scanned repository and
 identify it as generated content. Local sources and Scanner Darkly documentation

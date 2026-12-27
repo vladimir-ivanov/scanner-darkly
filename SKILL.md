@@ -50,7 +50,7 @@ To collect documentation context for reasoning or RAG, export deterministic `llm
 darkly export --llm --source https://github.com/<org>/<repo> --ref main --min-readme-words 20 --output ./tmp/docs-context
 ```
 
-Remote checkouts are cached under `cache_dir` (default `.darkly`). Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
+Remote checkouts are cached under `cache_dir` (default `.darkly`). Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Repeat `--source <url>` to preview several repositories together for one command; persistent multi-repo sites should use one `[[sources]]` entry per repository in `darkly.toml`. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
 
 To see which packages, services, and documents are affected by changing a package or service, query the dependency graph:
 
@@ -134,10 +134,10 @@ Configuration rules that matter:
 
 - `darkly init [--config <file>]` — create a starter `darkly.toml`.
 - `darkly config check [file]` — validate a configuration file.
-- `darkly scan [--source <url>] [--json]` — validate Markdown links without staging a viewer.
-- `darkly serve [--source <url>]` — stage and live-serve documentation.
-- `darkly build [--source <url>] [--output <dir>] [--no-open]` — build a static site.
-- `darkly export --llm [--source <url>] [--output <dir>]` — write `llms.txt` and `llms-full.txt`.
+- `darkly scan [--source <url>]... [--json]` — validate Markdown links without staging a viewer.
+- `darkly serve [--source <url>]...` — stage and live-serve documentation.
+- `darkly build [--source <url>]... [--output <dir>] [--no-open]` — build a static site.
+- `darkly export --llm [--source <url>]... [--output <dir>]` — write `llms.txt` and `llms-full.txt`.
 - `darkly skill install [--global] [--target <dir>]` — install this skill for supported agent directories.
 - `darkly clean` — remove generated cache data.
 

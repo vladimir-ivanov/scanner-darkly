@@ -69,8 +69,8 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
 
 - **Local and Git sources:** scan Markdown from a local directory or clone
   GitHub, GitLab, Azure DevOps, and generic Git URLs with `[[sources]]` or
-  `--source`. Supports `--ref`, `--subdir`, repeatable `--exclude`, cached
-  checkouts with collision-free URL/ref cache keys, shallow and sparse
+  repeatable `--source`. Supports `--ref`, `--subdir`, repeatable `--exclude`,
+  cached checkouts with collision-free URL/ref cache keys, shallow and sparse
   checkouts, environment-token passthrough, and `--non-interactive` CI mode.
 - **Markdown resilience:** rewrites links to source files outside the scanned
   Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
@@ -118,6 +118,21 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
 The default `darkly.toml` scans this repository's own Markdown, so the docs
 site is also the first real example of Scanner Darkly. GitHub repositories can
 be scanned using a `[[sources]]` `url`, or directly for a one-off build.
+
+Use one `darkly.toml` with a `[[sources]]` entry per repository for a persistent
+multi-repo site. For one-off runs, `--source` is repeatable and overrides the
+configured sources:
+
+```sh
+npm run darkly -- build \
+  --source https://github.com/acme/orders-service \
+  --source https://github.com/acme/payments-service
+```
+
+A single `--source` keeps the configured mount (or `/`); multiple `--source`
+values mount each repository under its derived source name, with unique names
+when repository names collide. `--ref` and `--subdir` apply to every `--source`
+value in that command.
 
 Validate a configuration file with:
 
