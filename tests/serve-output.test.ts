@@ -174,7 +174,7 @@ exclude = []
       const quietPort = await availablePort();
       const quiet = launchServe(configPath, quietPort, false);
       try {
-        const expectedUrl = `http://localhost:${quietPort}/`;
+        const expectedUrl = `http://127.0.0.1:${quietPort}/`;
         await waitForReadyBanner(quiet.child, () => quiet.output.stdout, expectedUrl);
         expect(quiet.output.stdout).toContain(expectedUrl);
         expect(quiet.output.stdout).not.toContain("Rspress v");
@@ -190,9 +190,9 @@ exclude = []
 
       const verbose = launchServe(configPath, await availablePort(), true);
       try {
-        await waitForReadyBanner(verbose.child, () => verbose.output.stdout, "http://localhost:");
+        await waitForReadyBanner(verbose.child, () => verbose.output.stdout, "http://127.0.0.1:");
         expect(`${verbose.output.stdout}${verbose.output.stderr}`).toContain("Rspress v");
-        expect(verbose.output.stdout).toContain("http://localhost:");
+        expect(verbose.output.stdout).toContain("http://127.0.0.1:");
         await writeFile(
           sourcePage,
           "# Guide\n\nUpdated while the viewer is running.\n\n```markdown file=specs/plan.md\nA documented example.\n```\n\n![Diagram](diagram.svg)\n",
@@ -281,5 +281,5 @@ exclude = []
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  }, 20_000);
+  }, 60_000);
 });

@@ -1089,7 +1089,7 @@ export function runRspress(
   return new Promise((resolvePromise, reject) => {
     const args = [rspressBin, command];
     const port = options.port ?? 3000;
-    if (command === "dev") args.push("--port", String(port));
+    if (command === "dev") args.push("--host", "127.0.0.1", "--port", String(port));
     const showOutput = options.verbose === true;
     const child = spawn(process.execPath, args, {
       cwd: siteDir,
