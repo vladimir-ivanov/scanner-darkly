@@ -88,7 +88,7 @@ describe("zero-config mode", () => {
   }, 30_000);
 
   it("builds a local docs folder without a darkly.toml", async () => {
-    const root = await mkdtemp(join(process.cwd(), "darkly-no-config-build-"));
+    const root = await mkdtemp(join(tmpdir(), "darkly-no-config-build-"));
     try {
       await writeFile(
         join(root, "README.md"),

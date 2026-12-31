@@ -91,6 +91,7 @@ interface Manifest {
 const require = createRequire(import.meta.url);
 const rspressPackagePath = require.resolve("@rspress/core/package.json");
 const rspressBin = resolve(dirname(rspressPackagePath), "bin/rspress.js");
+const rspressCoreEntry = import.meta.resolve("@rspress/core");
 const ansiColorCodes = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 export const scannerDarklyWordmark = "S C A N N E R  D A R K L Y";
@@ -615,7 +616,7 @@ function rspressConfig(site: RspressSite, siteDir: string): string {
   };
   return `import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "@rspress/core";
+import { defineConfig } from ${JSON.stringify(rspressCoreEntry)};
 
 const config = ${JSON.stringify(config, null, 2)};
 config.globalStyles = join(dirname(fileURLToPath(import.meta.url)), "darkly-theme.css");
