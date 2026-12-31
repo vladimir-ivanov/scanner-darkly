@@ -2,4 +2,4 @@
 "@darkly/adapters": patch
 ---
 
-Fall back to rendering raw source for pages that fail MDX compilation or React rendering instead of aborting the Rspress build.
+Fall back to rendering failing MDX pages as plain Markdown instead of aborting the Rspress build, and make lowercase remote-import placeholders safe in JSX and template literals.

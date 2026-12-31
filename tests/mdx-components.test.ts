@@ -149,8 +149,8 @@ describe("missing MDX components", () => {
     }
   });
 
-  it("falls back to raw source when MDX evaluation fails during rendering", async () => {
-    const root = await mkdtemp(join(tmpdir(), "darkly-mdx-raw-fallback-"));
+  it("falls back to plain Markdown when MDX evaluation fails during rendering", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-mdx-plain-fallback-"));
     try {
       await writeFile(join(root, "README.md"), "# Home\n\nHome page.\n");
       await writeFile(
@@ -173,17 +173,27 @@ describe("missing MDX components", () => {
       );
 
       const { stderr } = await runCli(["build", "--no-open"], root);
-      expect(stderr).toContain("showing raw source instead: broken.mdx");
+      expect(stderr).toContain("rendering fallback instead: broken.mdx");
 
-      const staged = await readFile(join(root, ".darkly/site/rspress/docs/broken.mdx"), "utf8");
+      const siteDir = join(root, ".darkly/site/rspress");
+      await expect(stat(join(siteDir, "docs/broken.mdx"))).rejects.toThrow();
+      const staged = await readFile(join(siteDir, "docs/broken.md"), "utf8");
       expect(staged).toContain("This page could not be rendered as MDX");
+      expect(staged).toContain("plain Markdown");
       expect(staged).toContain("const theme = undefined;");
-      expect(staged).toContain("```text");
-      const html = await readFile(join(root, ".darkly/site/rspress/doc_build/broken.html"), "utf8");
+      expect(staged).not.toContain("```text");
+      const manifest = JSON.parse(
+        await readFile(join(siteDir, ".darkly-manifest.json"), "utf8"),
+      ) as { files: string[] };
+      expect(manifest.files).toContain("docs/broken.md");
+      expect(manifest.files).not.toContain("docs/broken.mdx");
+      const html = await readFile(join(siteDir, "doc_build/broken.html"), "utf8");
       expect(html).toContain("This page could not be rendered as MDX");
+      expect(html).toContain("plain Markdown");
       expect(html).toContain("const theme = undefined;");
       expect(html).toContain("theme.palette.primary");
-      expect(html).toContain("&lt;Broken /&gt;");
+      expect(html).toContain("Before.");
+      expect(html).toContain("After.");
       expect(html).not.toContain("React Router caught the following error");
     } finally {
       await rm(root, { recursive: true, force: true });

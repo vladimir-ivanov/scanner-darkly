@@ -270,22 +270,39 @@ function rewriteReadmeLinks(
 
 const fallbackManifestFile = ".darkly-fallback.json";
 
+interface FallbackSource {
+  frontmatter: string;
+  body: string;
+}
+
 function frontmatterBlock(content: string): RegExpMatchArray | null {
   return content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
 }
 
-function rawSourceFallbackPage(stagedContent: string, rawContent: string): string {
+function createFallbackSource(stagedContent: string, rawContent: string): FallbackSource {
   const stagedFrontmatter = frontmatterBlock(stagedContent)?.[0] ?? "";
   const frontmatter = stagedFrontmatter
     ? `${stagedFrontmatter}${stagedFrontmatter.endsWith("\n") ? "" : "\n"}`
     : "";
   const rawFrontmatter = frontmatterBlock(rawContent)?.[0] ?? "";
-  const rawBody = rawFrontmatter ? rawContent.slice(rawFrontmatter.length) : rawContent;
-  const longestBacktickRun = Math.max(0, ...(rawBody.match(/`+/g) ?? []).map((run) => run.length));
+  const body = rawFrontmatter ? rawContent.slice(rawFrontmatter.length) : rawContent;
+  return { frontmatter, body };
+}
+
+function plainMarkdownFallbackPage(source: FallbackSource): string {
+  const warning = "> This page could not be rendered as MDX; showing its source as plain Markdown.";
+  return `${source.frontmatter}${source.frontmatter ? "\n" : ""}${warning}\n\n${source.body}`;
+}
+
+function rawSourceFallbackPage(source: FallbackSource): string {
+  const longestBacktickRun = Math.max(
+    0,
+    ...(source.body.match(/`+/g) ?? []).map((run) => run.length),
+  );
   const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
-  const warning = "> This page could not be rendered as MDX. Its raw source is shown below.";
-  const source = `${warning}\n\n${fence}text\n${rawBody}${rawBody.endsWith("\n") ? "" : "\n"}${fence}\n`;
-  return `${frontmatter}${frontmatter ? "\n" : ""}${source}`;
+  const warning = "> This page could not be rendered as MDX; showing its raw source below.";
+  const content = `${warning}\n\n${fence}text\n${source.body}${source.body.endsWith("\n") ? "" : "\n"}${fence}\n`;
+  return `${source.frontmatter}${source.frontmatter ? "\n" : ""}${content}`;
 }
 
 function sanitizeFrontmatter(content: string, filePath: string, audience?: AudienceId): string {
@@ -1054,10 +1071,7 @@ function fallbackImportValue(name: string, source: string): string {
   if (source === "next/image") return '"img"';
   if (source === "next/link") return '"a"';
   if (tags[name]) return JSON.stringify(tags[name]);
-  if (/^[A-Z]/.test(name)) {
-    return `(() => { const create = (label) => new Proxy(function DarklyFallbackComponent(props) { return props && props.children !== undefined ? props.children : null; }, { get(target, property) { if (typeof property !== "string" || !/^[A-Z_$]/.test(property)) return Reflect.get(target, property); return create(label + "." + property); } }); return create(${JSON.stringify(name)}); })()`;
-  }
-  return '(...args) => { const [strings, ...values] = args; return Array.isArray(strings) ? strings.reduce((result, part, index) => result + (values[index - 1] ?? "") + part) : null; }';
+  return `(() => { const create = (label) => { const fallback = function DarklyFallbackComponent(first, ...rest) { if (Array.isArray(first)) return first.reduce((result, part, index) => result + (rest[index - 1] ?? "") + part, ""); return first && typeof first === "object" && first.children !== undefined && first.children !== null && first.children !== false ? first.children : null; }; return new Proxy(fallback, { get(target, property) { if (typeof property !== "string" || property === "$$typeof" || property === "then" || !/^[A-Za-z_$][\\w$]*$/.test(property) || property in target) return Reflect.get(target, property); return create(label + "." + property); } }); }; return create(${JSON.stringify(name)}); })()`;
 }
 
 function replaceOutsideCodeFences(content: string, transform: (prose: string) => string): string {
@@ -1265,7 +1279,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   ].sort();
   const hasMissingComponents = missingComponents.length > 0;
   const themeRequired = Boolean(stagingSite.audience) || hasMissingComponents;
-  const fallbackPages: Record<string, string> = {};
+  const fallbackPages: Record<string, FallbackSource> = {};
   const hasRootIndexPage = stagingSite.pages.some((page) =>
     /^index\.mdx?$/i.test(stagedPath(page)),
   );
@@ -1306,7 +1320,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
         })
       : page.audience;
     const sanitizedContent = sanitizeFrontmatter(page.content, destination, audience);
-    fallbackPages[stagedPath(page)] = rawSourceFallbackPage(sanitizedContent, page.content);
+    fallbackPages[stagedPath(page)] = createFallbackSource(sanitizedContent, page.content);
     const content = normalizeAssetReferences(
       normalizeCodeFenceLanguages(sanitizedContent),
       stagingSite,
@@ -1605,19 +1619,34 @@ function failedFallbackPages(output: string, pageKeys: string[]): string[] {
     }
   }
   for (const key of pageKeys) {
-    const pattern = new RegExp(`(?:^|[\\s"'(/\\\\])docs/${escapeRegExp(key)}(?=$|[\\s:)"'\\\\])`);
-    if (pattern.test(normalizedOutput)) matched.add(key);
+    const candidates = [key];
+    if (/\.mdx$/i.test(key)) candidates.push(key.replace(/\.mdx$/i, ".md"));
+    for (const candidate of candidates) {
+      const pattern = new RegExp(
+        `(?:^|[\\s"'(/\\\\])docs/${escapeRegExp(candidate)}(?=$|[\\s:)"'\\\\])`,
+      );
+      if (pattern.test(normalizedOutput)) {
+        matched.add(key);
+        break;
+      }
+    }
   }
   return pageKeys.filter((key) => matched.has(key));
 }
 
-async function readFallbackPages(siteDir: string): Promise<Record<string, string>> {
+function isFallbackSource(value: unknown): value is FallbackSource {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entry = value as Record<string, unknown>;
+  return typeof entry.frontmatter === "string" && typeof entry.body === "string";
+}
+
+async function readFallbackPages(siteDir: string): Promise<Record<string, FallbackSource>> {
   try {
     const value: unknown = JSON.parse(await readFile(join(siteDir, fallbackManifestFile), "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     return Object.fromEntries(
-      Object.entries(value).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
+      Object.entries(value).filter((entry): entry is [string, FallbackSource] =>
+        isFallbackSource(entry[1]),
       ),
     );
   } catch (error) {
@@ -1626,27 +1655,63 @@ async function readFallbackPages(siteDir: string): Promise<Record<string, string
   }
 }
 
+async function applyFallbackPage(siteDir: string, key: string, content: string): Promise<void> {
+  const docsDir = join(siteDir, "docs");
+  const sourceKey = safeRelativePath(key);
+  const targetKey = /\.mdx$/i.test(sourceKey) ? sourceKey.replace(/\.mdx$/i, ".md") : sourceKey;
+  if (targetKey !== sourceKey) await rm(join(docsDir, sourceKey), { force: true });
+  await mkdir(dirname(join(docsDir, targetKey)), { recursive: true });
+  await writeFile(join(docsDir, targetKey), content, "utf8");
+  const manifestPath = join(siteDir, ".darkly-manifest.json");
+  try {
+    const manifest: unknown = JSON.parse(await readFile(manifestPath, "utf8"));
+    if (
+      !manifest ||
+      typeof manifest !== "object" ||
+      !Array.isArray((manifest as { files?: unknown }).files)
+    ) {
+      return;
+    }
+    const files = new Set(
+      (manifest as { files: unknown[] }).files.filter(
+        (file): file is string => typeof file === "string",
+      ),
+    );
+    files.delete(`docs/${sourceKey}`);
+    files.add(`docs/${targetKey}`);
+    await writeFile(
+      manifestPath,
+      `${JSON.stringify({ files: [...files].sort() }, null, 2)}\n`,
+      "utf8",
+    );
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
+}
+
 async function runRspressBuild(siteDir: string, options: RspressRunOptions): Promise<void> {
   const fallbackPages = await readFallbackPages(siteDir);
-  const applied = new Set<string>();
+  const attempts = new Map<string, number>();
   while (true) {
     const result = await runRspressProcess(siteDir, "build", options);
     if (result.code === 0 || result.signal === "SIGINT" || result.signal === "SIGTERM") return;
     if (result.code !== 0) {
       const failedPages = failedFallbackPages(result.output, Object.keys(fallbackPages)).filter(
-        (key) => !applied.has(key),
+        (key) => (attempts.get(key) ?? 0) < 2,
       );
       if (failedPages.length > 0) {
         for (const key of failedPages) {
-          await writeFile(
-            join(siteDir, "docs", safeRelativePath(key)),
-            fallbackPages[key]!,
-            "utf8",
+          const attempt = attempts.get(key) ?? 0;
+          const source = fallbackPages[key]!;
+          await applyFallbackPage(
+            siteDir,
+            key,
+            attempt === 0 ? plainMarkdownFallbackPage(source) : rawSourceFallbackPage(source),
           );
-          applied.add(key);
+          attempts.set(key, attempt + 1);
         }
         console.warn(
-          `Page(s) failed MDX evaluation; showing raw source instead: ${failedPages.join(", ")}`,
+          `Page(s) failed MDX evaluation; rendering fallback instead: ${failedPages.join(", ")}`,
         );
         await rm(join(siteDir, "doc_build"), { recursive: true, force: true });
         await rm(join(siteDir, "node_modules", ".cache"), { recursive: true, force: true });

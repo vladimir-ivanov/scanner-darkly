@@ -108,7 +108,7 @@ describe("Git source checkout", () => {
       await writeFile(join(repo, "docs", "examples", "excluded.md"), "# Excluded example\n");
       await writeFile(
         join(repo, "docs", "guide.mdx"),
-        'import diagram from "images/diagram.svg";\nimport keyboard from "@/docs/img/keyboard.png";\nimport {\n  Figure as DemoFigure,\n} from "@/components/figure";\nimport * as Icons from "@/components/icons";\nimport { css } from "@/components/content";\nimport Link from "next/link";\n\n# Guide\n\n<DemoFigure>Preview</DemoFigure>\n\n<Icons.Warning>Remote icon</Icons.Warning>\n\n{css`color: red;`}\n\n<Link href="/guide">Guide</Link>\n\n<img src={require("./images/diagram.svg").default} alt="Required asset" />\n\n<img src={keyboard} alt="Keyboard" />\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
+        'import diagram from "images/diagram.svg";\nimport keyboard from "@/docs/img/keyboard.png";\nimport {\n  Figure as DemoFigure,\n} from "@/components/figure";\nimport * as Icons from "@/components/icons";\nimport * as icons from "@/components/icons";\nimport { badge } from "@/components/badge";\nimport { css } from "@/components/content";\nimport Link from "next/link";\n\n# Guide\n\n<DemoFigure>Preview</DemoFigure>\n\n<Icons.Warning>Remote icon</Icons.Warning>\n\n<icons.warning>Lower icon</icons.warning>\n\n{badge({ children: "Lower named" })}\n\n{css`color: red;`}\n\n<Link href="/guide">Guide</Link>\n\n<img src={require("./images/diagram.svg").default} alt="Required asset" />\n\n<img src={keyboard} alt="Keyboard" />\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
       );
       await writeFile(
         join(repo, "docs", "images", "diagram.svg"),
@@ -160,6 +160,8 @@ describe("Git source checkout", () => {
       const guideHtml = await readFile(join(generatedOutputDir ?? "", "guide.html"), "utf8");
       expect(guideHtml).toContain("Preview");
       expect(guideHtml).toContain("Remote icon");
+      expect(guideHtml).toContain("Lower icon");
+      expect(guideHtml).toContain("Lower named");
       await expect(
         stat(join(root, "cache", "site", "rspress", "docs", "internal", "excluded.md")),
       ).rejects.toThrow();
@@ -180,9 +182,10 @@ describe("Git source checkout", () => {
       );
       expect(stagedGuide).toContain("export const DemoFigure = (() => { const create =");
       expect(stagedGuide).toContain("export const Icons = (() => { const create =");
-      expect(stagedGuide).toContain(
-        "export const css = (...args) => { const [strings, ...values] = args;",
-      );
+      expect(stagedGuide).toContain("export const icons = (() => { const create =");
+      expect(stagedGuide).toContain("export const badge = (() => { const create =");
+      expect(stagedGuide).toContain("export const css = (() => { const create =");
+      expect(stagedGuide).toContain("new Proxy(fallback");
       expect(stagedGuide).toContain('export const Link = "a";');
       expect(stagedGuide).not.toContain('require("./images/diagram.svg")');
       expect(stagedGuide).toMatch(/!\[Diagram\]\(\/static-assets\/[a-f\d]{16}\/diagram\.svg\)/);
