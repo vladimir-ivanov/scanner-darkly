@@ -55,6 +55,7 @@ export {
   type ValidationOptions,
   type ValidationPage,
 } from "./scan/validate.js";
+export { findMissingMdxComponents, type MissingMdxComponent } from "./scan/mdx.js";
 
 export {
   buildImpactModel,

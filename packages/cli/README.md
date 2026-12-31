@@ -53,7 +53,9 @@ keep the branded landing page.
 Git source scans skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 `build` or `serve` to enable those checks. Default source exclusions omit
-`tests`, `benches`, and changelog files.
+`tests`, `benches`, and changelog files. Undefined components in `.mdx` pages
+render as visible placeholders with their children preserved, and are reported
+as `mdx/missing-component` warnings in `scan` and the generated Audit page.
 Pass `--exclude <directory-or-glob>` one or more times to add source-relative
 exclusions to `scan`, `build`, or `serve`. A directory name matches that name
 at any depth; a path containing slashes is relative to `--subdir`. Glob patterns

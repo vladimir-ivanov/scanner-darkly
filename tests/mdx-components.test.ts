@@ -1,0 +1,173 @@
+import { execFile as execFileCallback } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { describe, expect, it } from "vitest";
+import { validateScannedPages } from "../packages/core/src/scan/validate.js";
+import { stageRspress, type RspressPage } from "../packages/adapters/src/rspress/index.js";
+
+const execFile = promisify(execFileCallback);
+const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
+const tsxLoader = fileURLToPath(new URL("../node_modules/tsx/dist/loader.mjs", import.meta.url));
+
+function page(relPath: string, content: string): RspressPage {
+  return {
+    relPath,
+    content,
+    sourceName: "docs",
+    mount: "/",
+    title: relPath,
+  };
+}
+
+function runCli(args: string[], cwd: string) {
+  return execFile(process.execPath, ["--import", tsxLoader, cliPath, ...args], {
+    cwd,
+    env: { ...process.env, CI: "true", NO_COLOR: "1" },
+    maxBuffer: 10 * 1024 * 1024,
+  });
+}
+
+describe("missing MDX components", () => {
+  it("reports undefined components in MDX pages and ignores bindings, code, and markdown", () => {
+    const findings = validateScannedPages([
+      page(
+        "guide.mdx",
+        [
+          "---",
+          "title: Guide",
+          "---",
+          'import Imported, { Named as Alias } from "./widget";',
+          'import * as Icons from "./icons";',
+          "export const Local = () => null;",
+          "",
+          "<Imported />",
+          "<Alias />",
+          "<Icons />",
+          "<Local />",
+          "<svg><path /></svg>",
+          "",
+          "<MissingWidget>Hello</MissingWidget>",
+          "",
+          "<MissingLibrary.Thing />",
+          "",
+          "`<InlineMissing />`",
+          "",
+          "```mdx",
+          "<FencedMissing />",
+          "```",
+          "",
+          "{/* <CommentMissing /> */}",
+          "",
+          "{true && <MissingInExpression />}",
+          "",
+          "<Imported render={<NestedMissing />} />",
+        ].join("\n"),
+      ),
+      page("notes.md", "# Notes\n\n<MarkdownHtml />\n"),
+    ]);
+
+    expect(findings.map((finding) => finding.rule)).toEqual([
+      "mdx/missing-component",
+      "mdx/missing-component",
+      "mdx/missing-component",
+      "mdx/missing-component",
+    ]);
+    expect(findings.map((finding) => finding.file.line)).toEqual([14, 16, 26, 28]);
+    expect(findings.map((finding) => finding.severity)).toEqual([
+      "warning",
+      "warning",
+      "warning",
+      "warning",
+    ]);
+    expect(findings.map((finding) => finding.message)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('"MissingWidget"'),
+        expect.stringContaining('"MissingLibrary.Thing"'),
+        expect.stringContaining('"MissingInExpression"'),
+        expect.stringContaining('"NestedMissing"'),
+      ]),
+    );
+    expect(findings.map((finding) => finding.message).join("\n")).not.toContain("Imported");
+  });
+
+  it("generates placeholder components and a custom theme for staged MDX pages", async () => {
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-mdx-staging-"));
+    try {
+      const site = {
+        title: "Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [
+          page("README.md", "# Home\n"),
+          page(
+            "guide.mdx",
+            "# Guide\n\n<MissingWidget>Body copy</MissingWidget>\n\n<Icons.Warning />\n",
+          ),
+        ],
+      };
+      await stageRspress(siteDir, site);
+
+      const config = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
+      expect(config).toContain("themeDir");
+      const theme = await readFile(join(siteDir, "theme/index.tsx"), "utf8");
+      expect(theme).toContain('import { missingComponents } from "../darkly-missing-components";');
+      expect(theme).toContain("components={{ ...(props.components ?? {}), ...missingComponents }}");
+      expect(theme).not.toContain("DarklyAudience");
+      const placeholders = await readFile(join(siteDir, "darkly-missing-components.tsx"), "utf8");
+      expect(placeholders).toContain('["Icons.Warning","MissingWidget"]');
+      expect(placeholders).toContain("Missing component: ");
+      expect(placeholders).toContain('"data-darkly-missing-component"');
+      expect(placeholders).toContain("children");
+      const manifest = JSON.parse(
+        await readFile(join(siteDir, ".darkly-manifest.json"), "utf8"),
+      ) as { files: string[] };
+      expect(manifest.files).toContain("darkly-missing-components.tsx");
+      expect(manifest.files).toContain("theme/index.tsx");
+      expect(manifest.files).not.toContain("darkly-audience.tsx");
+
+      await stageRspress(siteDir, {
+        ...site,
+        pages: [page("README.md", "# Home\n"), page("guide.mdx", "# Guide\n")],
+      });
+      await expect(stat(join(siteDir, "darkly-missing-components.tsx"))).rejects.toThrow();
+      await expect(stat(join(siteDir, "theme/index.tsx"))).rejects.toThrow();
+      const updatedConfig = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
+      expect(updatedConfig).not.toContain("themeDir");
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
+  });
+
+  it("builds an MDX page with a placeholder and audit finding instead of crashing", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-mdx-build-"));
+    try {
+      await writeFile(join(root, "README.md"), "# Home\n\nHome page.\n");
+      await writeFile(
+        join(root, "guide.mdx"),
+        "# Broken guide\n\nBefore.\n\n<MissingWidget>Body copy</MissingWidget>\n\nAfter.\n",
+      );
+
+      await runCli(["build", "--no-open"], root);
+
+      const html = await readFile(join(root, ".darkly/site/rspress/doc_build/guide.html"), "utf8");
+      expect(html).toContain('data-darkly-missing-component="MissingWidget"');
+      expect(html).toContain("Missing component:");
+      expect(html).toContain("Body copy");
+      expect(html).toContain("Before.");
+      expect(html).toContain("After.");
+      const audit = await readFile(
+        join(root, ".darkly/site/rspress/docs/darkly-audit-report.md"),
+        "utf8",
+      );
+      expect(audit).toContain("mdx/missing-component");
+      expect(audit).toContain("MissingWidget");
+      expect(audit).toContain("guide.mdx:5");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

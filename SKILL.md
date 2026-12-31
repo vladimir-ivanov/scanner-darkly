@@ -1,11 +1,11 @@
 ---
 name: scanner-darkly
-description: Inspect Markdown documentation across local or remote Git repositories, discover candidate sources, scaffold darkly.toml, audit links, and export deterministic LLM context with Scanner Darkly. Use when exploring another repository's docs without polluting the workspace, configuring Scanner Darkly, or collecting documentation context for a task.
+description: Inspect Markdown documentation across local or remote Git repositories, discover candidate sources, scaffold darkly.toml, audit links, assets, and MDX components, and export deterministic LLM context with Scanner Darkly. Use when exploring another repository's docs without polluting the workspace, configuring Scanner Darkly, or collecting documentation context for a task.
 ---
 
 # Scanner Darkly
 
-Scanner Darkly turns Markdown already living in a local folder or Git repository into a clean navigation tree. It can stage a browsable Rspress site, audit links and assets, generate deterministic architecture diagrams, and export deterministic LLM context. The core is deterministic and does not call an LLM or require API keys.
+Scanner Darkly turns Markdown already living in a local folder or Git repository into a clean navigation tree. It can stage a browsable Rspress site, audit links, assets, and MDX components, generate deterministic architecture diagrams, and export deterministic LLM context. The core is deterministic and does not call an LLM or require API keys.
 
 ## Invocation
 
@@ -138,6 +138,7 @@ Configuration rules that matter:
 - Use `nav.transparent` to hide structural directory levels such as `src`, and `nav.collapse_chains = true` to fold single-child directories in navigation.
 - Only list diagram generators that match detected files: `workspace-deps` for package/Cargo workspaces, `repo-map` for multiple sources, `prisma-erd` for Prisma or SQL schemas, and `service-topology` for Docker Compose.
 - Audience views use frontmatter `audience: consume|contribute|guideline`, then ordered `audience_defaults` globs, then `audience.fallback`. Missing or invalid metadata warns during `scan`/audit when `audience.required = true`. Rspress places the audience switcher in the top navigation and filters the sidebar with canonical URLs; mdBook emits audience parts in `SUMMARY.md`.
+- Undefined components in `.mdx` pages produce `mdx/missing-component` warnings during `scan`/audit. Rspress renders a visible placeholder around the component's children instead of failing the page.
 - In interactive terminals, `darkly init` and `darkly serve` can suggest diagram generators and save the choice to `darkly.toml`. In CI (`CI=true`) or with `--non-interactive`, no prompts are shown and the config is followed strictly.
 - Keep secrets out of config. Use `DARKLY_GIT_TOKEN` or existing Git credential helpers.
 

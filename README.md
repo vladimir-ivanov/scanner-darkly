@@ -32,7 +32,7 @@ Use Scanner Darkly when you want to:
   never infers audience metadata or navigation from workspace layout.
 - **Handle real repository Markdown:** repair provider-specific links, convert
   GitHub/ADO callouts, sanitize frontmatter, rewrite out-of-scope links, and
-  audit broken links, anchors, and missing assets.
+  audit broken links, anchors, missing assets, and missing MDX components.
 - **Generate deterministic artifacts:** emit static sites, architecture
   diagrams, and `llms.txt` context exports in CI without LLM SDKs or API keys.
 
@@ -81,6 +81,8 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
   Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
   frontmatter, and handles remote MDX imports, assets, and code-fence metadata.
+  Undefined MDX components render inline placeholders and are reported in the
+  Audit page instead of crashing the page.
 - **Cross-source links:** link between mounted sources with
   `[label](source:<source-name>/<path>#anchor)`. Links resolve to viewer routes
   in Rspress or relative paths in mdBook, and `scan` validates the target source,
@@ -112,10 +114,10 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   `darkly.toml`; interactive `init` and `serve` runs can suggest diagram
   generators based on detected project files and save the choice to config,
   while CI/non-interactive runs never prompt.
-- **Read-only checks and audit:** `darkly scan` reports link, anchor, image, and
-  audience metadata findings with `--json` and optional short-README filtering;
-  generated sites include an **Audit** page with broken links, anchors, missing
-  assets, and audience warnings.
+- **Read-only checks and audit:** `darkly scan` reports link, anchor, image,
+  MDX component, and audience metadata findings with `--json` and optional
+  short-README filtering; generated sites include an **Audit** page with broken
+  links, anchors, missing assets, missing MDX components, and audience warnings.
 - **Navigation and build controls:** UI/CLI controls for maximum depth,
   transparent directories, collapsed directory chains, `--min-readme-words`,
   custom source labels, mount-derived nested sidebar groups, static builds,
@@ -372,9 +374,11 @@ skip the preview. Use
 builds otherwise put the generated site in a unique directory under the OS temp
 directory; local builds keep using the configured cache directory. Use `serve`
 for the live development server, including for a Git source. Generated sites
-include an **Audit** page in the top navigation with broken links, anchors, and
-missing local assets. Missing images remain visibly broken and are reported as
-warnings without aborting the build. Site-root-relative links that cannot be
+include an **Audit** page in the top navigation with broken links, anchors,
+missing local assets, and missing MDX components. Missing images remain visibly
+broken and are reported as warnings without aborting the build. Undefined MDX
+components render visible placeholders around their children and are reported
+as audit warnings without aborting page rendering. Site-root-relative links that cannot be
 mapped to scanned source files are left unverified because their route mapping
 belongs to the source site's own build configuration.
 

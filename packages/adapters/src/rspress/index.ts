@@ -15,6 +15,7 @@ import type {
 import {
   appendSourceLinkSuffix,
   createPageLinkIndex,
+  findMissingMdxComponents,
   mountedPageRoute,
   resolvePageAudience,
   rewriteSourceLinks,
@@ -581,7 +582,7 @@ function audienceRouteMap(site: RspressSite): Record<string, AudienceId> {
   return routes;
 }
 
-function rspressConfig(site: RspressSite, siteDir: string): string {
+function rspressConfig(site: RspressSite, siteDir: string, themeRequired: boolean): string {
   const sidebar = buildRspressSidebar(site.pages, site.maxDepth, {
     ...(site.transparentDirs ? { transparentDirs: site.transparentDirs } : {}),
     ...(site.collapseChains !== undefined ? { collapseChains: site.collapseChains } : {}),
@@ -593,7 +594,7 @@ function rspressConfig(site: RspressSite, siteDir: string): string {
     base: site.base,
     ...(site.outDir ? { outDir: site.outDir } : {}),
     ...(site.outDir ? { builderConfig: { output: { cleanDistPath: true } } } : {}),
-    ...(site.audience
+    ...(themeRequired
       ? {
           themeDir: join(siteDir, "theme"),
         }
@@ -716,24 +717,89 @@ export default function DarklyAudience({ tabs = [], routes = {}, base = "/" }) {
 `;
 }
 
-function generatedThemeIndex(site: RspressSite): string {
+function generatedMissingComponentsModule(missingComponents: string[]): string {
+  return `import { createElement } from "react";
+
+function createPlaceholder(name) {
+  return function DarklyMissingMdxComponent(props) {
+    const children = props?.children;
+    const hasChildren = children !== undefined && children !== null && children !== false;
+    return createElement(
+      "div",
+      {
+        className: "darkly-missing-mdx-component",
+        "data-darkly-missing-component": name,
+        role: "note",
+      },
+      createElement(
+        "div",
+        { className: "darkly-missing-mdx-component__label" },
+        "Missing component: ",
+        createElement("code", null, name),
+      ),
+      hasChildren
+        ? createElement("div", { className: "darkly-missing-mdx-component__content" }, children)
+        : null,
+    );
+  };
+}
+
+function define(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+const missingComponents = {};
+for (const name of ${JSON.stringify(missingComponents)}) {
+  const parts = name.split(".");
+  let target = missingComponents;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    const prefix = parts.slice(0, index + 1).join(".");
+    if (!Object.prototype.hasOwnProperty.call(target, part)) {
+      define(target, part, createPlaceholder(prefix));
+    }
+    if (index === parts.length - 1) break;
+    target = target[part];
+  }
+}
+
+export { missingComponents };
+`;
+}
+
+function generatedThemeIndex(site: RspressSite, hasMissingComponents: boolean): string {
   const audienceProps = {
     tabs: site.audience?.tabs ?? [],
     routes: audienceRouteMap(site),
     base: site.base,
   };
-  return `import { Layout as OriginalLayout } from "@rspress/core/theme-original";
-import DarklyAudience from "../darkly-audience";
+  const imports = [
+    'import { Layout as OriginalLayout } from "@rspress/core/theme-original";',
+    ...(site.audience ? ['import DarklyAudience from "../darkly-audience";'] : []),
+    ...(hasMissingComponents
+      ? ['import { missingComponents } from "../darkly-missing-components";']
+      : []),
+  ];
+  const layoutProps = [
+    "      {...props}",
+    ...(site.audience ? ["      beforeRightNavItems={<DarklyAudience {...audience} />}"] : []),
+    ...(hasMissingComponents
+      ? ["      components={{ ...(props.components ?? {}), ...missingComponents }}"]
+      : []),
+  ];
+  return `${imports.join("\n")}
 
 export * from "@rspress/core/theme-original";
-
-const audience = ${JSON.stringify(audienceProps)};
-
+${site.audience ? `\nconst audience = ${JSON.stringify(audienceProps)};\n` : ""}
 export function Layout(props) {
   return (
     <OriginalLayout
-      {...props}
-      beforeRightNavItems={<DarklyAudience {...audience} />}
+${layoutProps.join("\n")}
     />
   );
 }
@@ -814,7 +880,10 @@ function generatedAuditPage(site: RspressSite): string {
     "",
   ];
   if (findings.length === 0) {
-    lines.push("No broken links, anchors, or local assets were detected.", "");
+    lines.push(
+      "No broken links, anchors, local assets, or missing MDX components were detected.",
+      "",
+    );
   } else {
     lines.push("## Findings", "");
     for (const finding of findings) {
@@ -1127,6 +1196,20 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   const stagingSite = stageSiteWithGeneratedHome(site);
   const linkIndex = createPageLinkIndex(stagingSite.pages);
   const compatibilityImports = new Set<string>();
+  const missingComponents = [
+    ...new Set(
+      stagingSite.pages.flatMap((page) =>
+        /\.mdx$/i.test(page.relPath)
+          ? findMissingMdxComponents(page.content).map((component) => component.name)
+          : [],
+      ),
+    ),
+  ].sort();
+  const hasMissingComponents = missingComponents.length > 0;
+  const themeRequired = Boolean(stagingSite.audience) || hasMissingComponents;
+  const hasRootIndexPage = stagingSite.pages.some((page) =>
+    /^index\.mdx?$/i.test(stagedPath(page)),
+  );
   await mkdir(siteDir, { recursive: true });
   const previous = await readManifest(siteDir);
   const expectedFiles = new Set([
@@ -1134,11 +1217,13 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     "rspress.config.mjs",
     "darkly-theme.css",
     ".darkly-manifest.json",
-    ...(stagingSite.audience ? ["darkly-audience.tsx", "theme/index.tsx"] : []),
+    ...(stagingSite.audience ? ["darkly-audience.tsx"] : []),
+    ...(hasMissingComponents ? ["darkly-missing-components.tsx"] : []),
+    ...(themeRequired ? ["theme/index.tsx"] : []),
     ...stagingSite.pages.map((page) => `docs/${stagedPath(page)}`),
     ...(stagingSite.assets ?? []).map((asset) => `public/${publicAssetPath(stagingSite, asset)}`),
     `docs/${auditPagePath(stagingSite)}`,
-    "docs/index.md",
+    ...(hasRootIndexPage ? [] : ["docs/index.md"]),
   ]);
   const staleFiles = previous.files.filter((file) => !expectedFiles.has(file));
 
@@ -1187,15 +1272,29 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     join(siteDir, "docs", auditPagePath(stagingSite)),
     generatedAuditPage(stagingSite),
   );
-  if (!stagingSite.pages.some((page) => stagedPath(page) === "index.md")) {
+  if (!hasRootIndexPage) {
     await writeIfChanged(join(siteDir, "docs/index.md"), generatedLandingPage(stagingSite));
   }
   await writeIfChanged(join(siteDir, "darkly-theme.css"), darklyThemeCss);
   if (stagingSite.audience) {
     await writeIfChanged(join(siteDir, "darkly-audience.tsx"), generatedAudienceComponent());
-    await writeIfChanged(join(siteDir, "theme", "index.tsx"), generatedThemeIndex(stagingSite));
   }
-  await writeIfChanged(join(siteDir, "rspress.config.mjs"), rspressConfig(stagingSite, siteDir));
+  if (hasMissingComponents) {
+    await writeIfChanged(
+      join(siteDir, "darkly-missing-components.tsx"),
+      generatedMissingComponentsModule(missingComponents),
+    );
+  }
+  if (themeRequired) {
+    await writeIfChanged(
+      join(siteDir, "theme", "index.tsx"),
+      generatedThemeIndex(stagingSite, hasMissingComponents),
+    );
+  }
+  await writeIfChanged(
+    join(siteDir, "rspress.config.mjs"),
+    rspressConfig(stagingSite, siteDir, themeRequired),
+  );
   await writeIfChanged(
     join(siteDir, "DO_NOT_EDIT.md"),
     "This folder is generated by Darkly. Edit the source documentation instead.\n",

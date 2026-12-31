@@ -181,6 +181,30 @@ body {
   box-shadow: var(--rp-shadow-2);
 }
 
+.darkly-missing-mdx-component {
+  margin-block: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px dashed color-mix(in srgb, var(--rp-c-brand) 55%, var(--rp-c-divider-light));
+  border-radius: var(--rp-radius);
+  background: color-mix(in srgb, var(--rp-c-brand) 7%, var(--rp-c-bg-soft));
+}
+
+.darkly-missing-mdx-component__label {
+  color: var(--rp-c-brand-dark);
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dark .darkly-missing-mdx-component__label {
+  color: var(--rp-c-brand-light);
+}
+
+.darkly-missing-mdx-component__content {
+  margin-top: 0.55rem;
+}
+
 .darkly-audience {
   display: inline-flex;
   align-items: center;

@@ -6,6 +6,7 @@ import {
   type AudienceId,
 } from "../audience.js";
 import { createPageLinkIndex, resolveSourceLink } from "../links.js";
+import { findMissingMdxComponents } from "./mdx.js";
 
 export interface Finding {
   id: string;
@@ -239,6 +240,20 @@ export function validateScannedPages(
         if (!target) {
           findings.push(finding("asset/missing", page, line, `Missing asset "${pathPart}".`));
         }
+      }
+    }
+
+    if (/\.mdx$/i.test(page.relPath)) {
+      for (const missing of findMissingMdxComponents(page.content)) {
+        findings.push(
+          finding(
+            "mdx/missing-component",
+            page,
+            missing.line,
+            `Missing MDX component "${missing.name}"; rendered a placeholder instead.`,
+            "warning",
+          ),
+        );
       }
     }
   }
