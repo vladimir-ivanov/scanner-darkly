@@ -108,7 +108,7 @@ describe("Git source checkout", () => {
       await writeFile(join(repo, "docs", "examples", "excluded.md"), "# Excluded example\n");
       await writeFile(
         join(repo, "docs", "guide.mdx"),
-        'import diagram from "images/diagram.svg";\nimport keyboard from "@/docs/img/keyboard.png";\nimport {\n  Figure as DemoFigure,\n} from "@/components/figure";\nimport { css } from "@/components/content";\nimport Link from "next/link";\n\n# Guide\n\n<DemoFigure>Preview</DemoFigure>\n\n{css`color: red;`}\n\n<Link href="/guide">Guide</Link>\n\n<img src={require("./images/diagram.svg").default} alt="Required asset" />\n\n<img src={keyboard} alt="Keyboard" />\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
+        'import diagram from "images/diagram.svg";\nimport keyboard from "@/docs/img/keyboard.png";\nimport {\n  Figure as DemoFigure,\n} from "@/components/figure";\nimport * as Icons from "@/components/icons";\nimport { css } from "@/components/content";\nimport Link from "next/link";\n\n# Guide\n\n<DemoFigure>Preview</DemoFigure>\n\n<Icons.Warning>Remote icon</Icons.Warning>\n\n{css`color: red;`}\n\n<Link href="/guide">Guide</Link>\n\n<img src={require("./images/diagram.svg").default} alt="Required asset" />\n\n<img src={keyboard} alt="Keyboard" />\n\n![Diagram](images/diagram.svg)\n\n![Fallback](assets/images/fallback.svg)\n\n![Missing](missing-image.svg)\n\n[Missing guide](missing-guide.md)\n',
       );
       await writeFile(
         join(repo, "docs", "images", "diagram.svg"),
@@ -157,6 +157,9 @@ describe("Git source checkout", () => {
       expect(generatedOutputDir).toBeDefined();
       expect(generatedOutputDir?.startsWith(tmpdir())).toBe(true);
       await expect(stat(join(generatedOutputDir ?? "", "index.html"))).resolves.toBeDefined();
+      const guideHtml = await readFile(join(generatedOutputDir ?? "", "guide.html"), "utf8");
+      expect(guideHtml).toContain("Preview");
+      expect(guideHtml).toContain("Remote icon");
       await expect(
         stat(join(root, "cache", "site", "rspress", "docs", "internal", "excluded.md")),
       ).rejects.toThrow();
@@ -175,7 +178,8 @@ describe("Git source checkout", () => {
       expect(stagedGuide).toMatch(
         /export const keyboard = "\/static-assets\/[a-f\d]{16}\/keyboard\.png";/,
       );
-      expect(stagedGuide).toContain('export const DemoFigure = "div";');
+      expect(stagedGuide).toContain("export const DemoFigure = (() => { const create =");
+      expect(stagedGuide).toContain("export const Icons = (() => { const create =");
       expect(stagedGuide).toContain(
         "export const css = (...args) => { const [strings, ...values] = args;",
       );

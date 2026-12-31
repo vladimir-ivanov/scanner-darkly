@@ -998,7 +998,10 @@ function fallbackImportValue(name: string, source: string): string {
   };
   if (source === "next/image") return '"img"';
   if (source === "next/link") return '"a"';
-  if (/^[A-Z]/.test(name)) return JSON.stringify(tags[name] ?? "div");
+  if (tags[name]) return JSON.stringify(tags[name]);
+  if (/^[A-Z]/.test(name)) {
+    return `(() => { const create = (label) => new Proxy(function DarklyFallbackComponent(props) { return props && props.children !== undefined ? props.children : null; }, { get(target, property) { if (typeof property !== "string" || !/^[A-Z_$]/.test(property)) return Reflect.get(target, property); return create(label + "." + property); } }); return create(${JSON.stringify(name)}); })()`;
+  }
   return '(...args) => { const [strings, ...values] = args; return Array.isArray(strings) ? strings.reduce((result, part, index) => result + (values[index - 1] ?? "") + part) : null; }';
 }
 

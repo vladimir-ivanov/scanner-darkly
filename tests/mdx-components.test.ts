@@ -64,33 +64,40 @@ describe("missing MDX components", () => {
           "{true && <MissingInExpression />}",
           "",
           "<Imported render={<NestedMissing />} />",
+          "",
+          "export function ExportedHelper() { return <MissingInExport />; }",
+          "",
+          "export const ExportedArrow = () => <MissingInArrow />;",
+          "",
+          "{items.map((Item) => <Item />)}",
+          "",
+          "export function LocallyBound() { const Local = () => null; return <Local />; }",
         ].join("\n"),
       ),
       page("notes.md", "# Notes\n\n<MarkdownHtml />\n"),
     ]);
 
-    expect(findings.map((finding) => finding.rule)).toEqual([
-      "mdx/missing-component",
-      "mdx/missing-component",
-      "mdx/missing-component",
-      "mdx/missing-component",
-    ]);
-    expect(findings.map((finding) => finding.file.line)).toEqual([14, 16, 26, 28]);
-    expect(findings.map((finding) => finding.severity)).toEqual([
-      "warning",
-      "warning",
-      "warning",
-      "warning",
-    ]);
+    expect(findings.map((finding) => finding.rule)).toEqual(
+      Array.from({ length: 6 }, () => "mdx/missing-component"),
+    );
+    expect(findings.map((finding) => finding.file.line)).toEqual([14, 16, 26, 28, 30, 32]);
+    expect(findings.map((finding) => finding.severity)).toEqual(
+      Array.from({ length: 6 }, () => "warning"),
+    );
     expect(findings.map((finding) => finding.message)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('"MissingWidget"'),
         expect.stringContaining('"MissingLibrary.Thing"'),
         expect.stringContaining('"MissingInExpression"'),
         expect.stringContaining('"NestedMissing"'),
+        expect.stringContaining('"MissingInExport"'),
+        expect.stringContaining('"MissingInArrow"'),
       ]),
     );
-    expect(findings.map((finding) => finding.message).join("\n")).not.toContain("Imported");
+    const messages = findings.map((finding) => finding.message).join("\n");
+    expect(messages).not.toContain("Imported");
+    expect(messages).not.toContain('"Item"');
+    expect(messages).not.toContain('"Local"');
   });
 
   it("generates placeholder components and a custom theme for staged MDX pages", async () => {
@@ -148,7 +155,22 @@ describe("missing MDX components", () => {
       await writeFile(join(root, "README.md"), "# Home\n\nHome page.\n");
       await writeFile(
         join(root, "guide.mdx"),
-        "# Broken guide\n\nBefore.\n\n<MissingWidget>Body copy</MissingWidget>\n\nAfter.\n",
+        [
+          "export function ExportedHelper() {",
+          "  return <MissingInExport />;",
+          "}",
+          "",
+          "# Broken guide",
+          "",
+          "Before.",
+          "",
+          "<MissingWidget>Body copy</MissingWidget>",
+          "",
+          "<ExportedHelper />",
+          "",
+          "After.",
+          "",
+        ].join("\n"),
       );
 
       await runCli(["build", "--no-open"], root);
@@ -159,13 +181,16 @@ describe("missing MDX components", () => {
       expect(html).toContain("Body copy");
       expect(html).toContain("Before.");
       expect(html).toContain("After.");
+      expect(html).toContain('data-darkly-missing-component="MissingInExport"');
       const audit = await readFile(
         join(root, ".darkly/site/rspress/docs/darkly-audit-report.md"),
         "utf8",
       );
       expect(audit).toContain("mdx/missing-component");
       expect(audit).toContain("MissingWidget");
-      expect(audit).toContain("guide.mdx:5");
+      expect(audit).toContain("MissingInExport");
+      expect(audit).toContain("guide.mdx:2");
+      expect(audit).toContain("guide.mdx:9");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
