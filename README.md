@@ -83,7 +83,9 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   frontmatter, and handles unresolved MDX imports, assets, and code-fence
   metadata. Undefined MDX components render inline placeholders and are reported
   in the Audit page instead of crashing the page. Unresolved imports are replaced
-  with safe placeholder values that render their children or label as text. If an MDX page fails compilation or
+  with safe placeholder values that render their children or label as text.
+  Fenced `mermaid` diagrams in `.md` and `.mdx` pages render with Mermaid in
+  Rspress. If an MDX page fails compilation or
   rendering for any other reason, the build falls back to rendering it as plain
   Markdown instead of aborting.
 - **Cross-source links:** link between mounted sources with

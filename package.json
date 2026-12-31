@@ -34,6 +34,8 @@
     "@rspress/shared": "2.1.6",
     "chokidar": "4.0.3",
     "commander": "15.1.0",
+    "mdx-mermaid": "^2.0.4",
+    "mermaid": "^11.17.2",
     "picomatch": "4.0.7",
     "smol-toml": "1.9.1",
     "tinyglobby": "0.2.15",

@@ -57,7 +57,8 @@ repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 render as visible placeholders with their children preserved, and are reported
 as `mdx/missing-component` warnings in `scan` and the generated Audit page.
 Unresolved MDX imports are replaced with safe placeholders that render their
-children or label as text.
+children or label as text. Fenced `mermaid` diagrams in `.md` and `.mdx` pages
+render with Mermaid in Rspress.
 Pages that fail MDX compilation or rendering for any other reason are retried
 as plain Markdown instead of aborting `build`.
 Pass `--exclude <directory-or-glob>` one or more times to add source-relative

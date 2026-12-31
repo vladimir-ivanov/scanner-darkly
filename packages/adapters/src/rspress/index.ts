@@ -93,6 +93,8 @@ const require = createRequire(import.meta.url);
 const rspressPackagePath = require.resolve("@rspress/core/package.json");
 const rspressBin = resolve(dirname(rspressPackagePath), "bin/rspress.js");
 const rspressCoreEntry = import.meta.resolve("@rspress/core");
+const mdxMermaidEntry = import.meta.resolve("mdx-mermaid");
+const mermaidComponentPath = require.resolve("mdx-mermaid/Mermaid");
 const ansiColorCodes = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 export const scannerDarklyWordmark = "S C A N N E R  D A R K L Y";
@@ -619,7 +621,12 @@ function audienceRouteMap(site: RspressSite): Record<string, AudienceId> {
   return routes;
 }
 
-function rspressConfig(site: RspressSite, siteDir: string, themeRequired: boolean): string {
+function rspressConfig(
+  site: RspressSite,
+  siteDir: string,
+  themeRequired: boolean,
+  hasMermaid: boolean,
+): string {
   const sidebar = buildRspressSidebar(site.pages, site.maxDepth, {
     ...(site.transparentDirs ? { transparentDirs: site.transparentDirs } : {}),
     ...(site.collapseChains !== undefined ? { collapseChains: site.collapseChains } : {}),
@@ -655,9 +662,9 @@ function rspressConfig(site: RspressSite, siteDir: string, themeRequired: boolea
   return `import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from ${JSON.stringify(rspressCoreEntry)};
-
+${hasMermaid ? `import mdxMermaid from ${JSON.stringify(mdxMermaidEntry)};\n` : ""}
 const config = ${JSON.stringify(config, null, 2)};
-config.globalStyles = join(dirname(fileURLToPath(import.meta.url)), "darkly-theme.css");
+${hasMermaid ? "config.markdown.remarkPlugins = [[mdxMermaid]];\n" : ""}config.globalStyles = join(dirname(fileURLToPath(import.meta.url)), "darkly-theme.css");
 
 export default defineConfig(config);
 `;
@@ -844,7 +851,11 @@ export { missingComponents };
 `;
 }
 
-function generatedThemeIndex(site: RspressSite, hasMissingComponents: boolean): string {
+function generatedThemeIndex(
+  site: RspressSite,
+  hasMissingComponents: boolean,
+  hasMermaid: boolean,
+): string {
   const audienceProps = {
     tabs: site.audience?.tabs ?? [],
     routes: audienceRouteMap(site),
@@ -856,12 +867,18 @@ function generatedThemeIndex(site: RspressSite, hasMissingComponents: boolean): 
     ...(hasMissingComponents
       ? ['import { missingComponents } from "../darkly-missing-components";']
       : []),
+    ...(hasMermaid ? [`import { Mermaid } from ${JSON.stringify(mermaidComponentPath)};`] : []),
+  ];
+  const componentEntries = [
+    "...(props.components ?? {})",
+    ...(hasMissingComponents ? ["...missingComponents"] : []),
+    ...(hasMermaid ? ["mermaid: Mermaid", "Mermaid"] : []),
   ];
   const layoutProps = [
     "      {...props}",
     ...(site.audience ? ["      beforeRightNavItems={<DarklyAudience {...audience} />}"] : []),
-    ...(hasMissingComponents
-      ? ["      components={{ ...(props.components ?? {}), ...missingComponents }}"]
+    ...(hasMissingComponents || hasMermaid
+      ? [`      components={{ ${componentEntries.join(", ")} }}`]
       : []),
   ];
   return `${imports.join("\n")}
@@ -1261,6 +1278,10 @@ async function writeIfChanged(path: string, content: string): Promise<void> {
   await writeFile(path, content, "utf8");
 }
 
+function hasMermaidDiagram(content: string): boolean {
+  return /(?:^|\r?\n)[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid(?:[ \t]|\r?(?:\n|$))/.test(content);
+}
+
 export async function stageRspress(siteDir: string, site: RspressSite): Promise<void> {
   const stagingSite = stageSiteWithGeneratedHome(site);
   const linkIndex = createPageLinkIndex(stagingSite.pages);
@@ -1275,7 +1296,8 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     ),
   ].sort();
   const hasMissingComponents = missingComponents.length > 0;
-  const themeRequired = Boolean(stagingSite.audience) || hasMissingComponents;
+  const hasMermaid = stagingSite.pages.some((page) => hasMermaidDiagram(page.content));
+  const themeRequired = Boolean(stagingSite.audience) || hasMissingComponents || hasMermaid;
   const fallbackPages: Record<string, FallbackSource> = {};
   const hasRootIndexPage = stagingSite.pages.some((page) =>
     /^index\.mdx?$/i.test(stagedPath(page)),
@@ -1361,12 +1383,12 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   if (themeRequired) {
     await writeIfChanged(
       join(siteDir, "theme", "index.tsx"),
-      generatedThemeIndex(stagingSite, hasMissingComponents),
+      generatedThemeIndex(stagingSite, hasMissingComponents, hasMermaid),
     );
   }
   await writeIfChanged(
     join(siteDir, "rspress.config.mjs"),
-    rspressConfig(stagingSite, siteDir, themeRequired),
+    rspressConfig(stagingSite, siteDir, themeRequired, hasMermaid),
   );
   await writeIfChanged(
     join(siteDir, "DO_NOT_EDIT.md"),
