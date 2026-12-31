@@ -80,9 +80,10 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
 - **Markdown resilience:** rewrites links to source files outside the scanned
   Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
   Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
-  frontmatter, and handles remote MDX imports, assets, and code-fence metadata.
-  Undefined MDX components render inline placeholders and are reported in the
-  Audit page instead of crashing the page. If an MDX page fails compilation or
+  frontmatter, and handles unresolved MDX imports, assets, and code-fence
+  metadata. Undefined MDX components render inline placeholders and are reported
+  in the Audit page instead of crashing the page. Unresolved imports are replaced
+  with safe placeholder values that render their children or label as text. If an MDX page fails compilation or
   rendering for any other reason, the build falls back to rendering it as plain
   Markdown instead of aborting.
 - **Cross-source links:** link between mounted sources with

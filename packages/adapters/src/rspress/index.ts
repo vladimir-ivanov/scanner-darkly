@@ -1071,7 +1071,7 @@ function fallbackImportValue(name: string, source: string): string {
   if (source === "next/image") return '"img"';
   if (source === "next/link") return '"a"';
   if (tags[name]) return JSON.stringify(tags[name]);
-  return `(() => { const create = (label) => { const fallback = function DarklyFallbackComponent(first, ...rest) { if (Array.isArray(first)) return first.reduce((result, part, index) => result + (rest[index - 1] ?? "") + part, ""); return first && typeof first === "object" && first.children !== undefined && first.children !== null && first.children !== false ? first.children : null; }; return new Proxy(fallback, { get(target, property) { if (typeof property !== "string" || property === "$$typeof" || property === "then" || !/^[A-Za-z_$][\\w$]*$/.test(property) || property in target) return Reflect.get(target, property); return create(label + "." + property); } }); }; return create(${JSON.stringify(name)}); })()`;
+  return `(() => { const create = (label) => { const fallback = function DarklyFallbackComponent(first, ...rest) { if (Array.isArray(first)) return first.reduce((result, part, index) => result + (rest[index - 1] ?? "") + part, ""); if (typeof first === "string" || typeof first === "number" || typeof first === "boolean") return String(first); if (first && typeof first === "object") { if (first.children !== undefined && first.children !== null && first.children !== false) return first.children; } return label; }; Object.defineProperty(fallback, "toString", { value: () => label }); return new Proxy(fallback, { get(target, property) { if (typeof property !== "string" || property === "$$typeof" || property === "then" || !/^[A-Za-z_$][\\w$]*$/.test(property) || property in target) return Reflect.get(target, property); return create(label + "." + property); } }); }; return create(${JSON.stringify(name)}); })()`;
 }
 
 function replaceOutsideCodeFences(content: string, transform: (prose: string) => string): string {
@@ -1106,7 +1106,6 @@ function normalizeAssetReferences(
   page: RspressPage,
   compatibilityImports: Set<string>,
 ): string {
-  const remoteSource = site.remoteSourceNames?.includes(page.sourceName) === true;
   const lines = content.split(/(\r?\n)/);
   let openFence: string | undefined;
   const normalizedContent = lines
@@ -1170,8 +1169,6 @@ function normalizeAssetReferences(
         return url ? `${indent}export const ${defaultName} = ${JSON.stringify(url)};` : match;
       },
     );
-    if (!remoteSource) return withAssetImports;
-
     return withAssetImports
       .replace(
         /^([ \t]*)import[ \t]+(["'])([^"']+)\2[ \t]*;?[ \t]*$/gm,
@@ -1332,7 +1329,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
 
   if (compatibilityImports.size > 0) {
     console.warn(
-      `Remote MDX imports not bundled with the source were replaced with placeholders: ${[...compatibilityImports].sort().join(", ")}`,
+      `MDX imports not bundled with the source were replaced with placeholders: ${[...compatibilityImports].sort().join(", ")}`,
     );
   }
 

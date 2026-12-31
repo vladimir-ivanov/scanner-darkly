@@ -149,6 +149,53 @@ describe("missing MDX components", () => {
     }
   });
 
+  it("replaces unresolved imports with string placeholders in local sources", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-mdx-unresolved-imports-"));
+    try {
+      await writeFile(join(root, "README.md"), "# Home\n\nHome page.\n");
+      await writeFile(
+        join(root, "guide.mdx"),
+        [
+          'import { Badge } from "./components/badge";',
+          'import * as icons from "./components/icons";',
+          'import Widget from "./widget";',
+          "",
+          "# Guide",
+          "",
+          "<Badge>Badge text</Badge>",
+          "",
+          "<icons.warning>Warning text</icons.warning>",
+          "",
+          "<Widget />",
+          "",
+        ].join("\n"),
+      );
+
+      const { stderr } = await runCli(["build", "--no-open"], root);
+      expect(stderr).toContain(
+        "MDX imports not bundled with the source were replaced with placeholders:",
+      );
+      expect(stderr).toContain("./components/badge");
+      expect(stderr).toContain("./components/icons");
+      expect(stderr).toContain("./widget");
+
+      const staged = await readFile(join(root, ".darkly/site/rspress/docs/guide.mdx"), "utf8");
+      expect(staged).toContain("export const Badge = (() => {");
+      expect(staged).toContain("export const icons = (() => {");
+      expect(staged).toContain("export const Widget = (() => {");
+      expect(staged).not.toContain('from "./components/');
+      expect(staged).not.toContain('from "./widget"');
+
+      const html = await readFile(join(root, ".darkly/site/rspress/doc_build/guide.html"), "utf8");
+      expect(html).toContain("Badge text");
+      expect(html).toContain("Warning text");
+      expect(html).toContain("Widget");
+      expect(html).not.toContain("React Router caught the following error");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("falls back to plain Markdown when MDX evaluation fails during rendering", async () => {
     const root = await mkdtemp(join(tmpdir(), "darkly-mdx-plain-fallback-"));
     try {

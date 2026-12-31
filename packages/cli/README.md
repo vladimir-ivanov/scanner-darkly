@@ -56,6 +56,8 @@ repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 `tests`, `benches`, and changelog files. Undefined components in `.mdx` pages
 render as visible placeholders with their children preserved, and are reported
 as `mdx/missing-component` warnings in `scan` and the generated Audit page.
+Unresolved MDX imports are replaced with safe placeholders that render their
+children or label as text.
 Pages that fail MDX compilation or rendering for any other reason are retried
 as plain Markdown instead of aborting `build`.
 Pass `--exclude <directory-or-glob>` one or more times to add source-relative
