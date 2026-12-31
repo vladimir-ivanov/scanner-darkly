@@ -56,6 +56,8 @@ repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 `tests`, `benches`, and changelog files. Undefined components in `.mdx` pages
 render as visible placeholders with their children preserved, and are reported
 as `mdx/missing-component` warnings in `scan` and the generated Audit page.
+Pages that fail MDX compilation or rendering for any other reason are retried
+as raw-source code blocks instead of aborting `build`.
 Pass `--exclude <directory-or-glob>` one or more times to add source-relative
 exclusions to `scan`, `build`, or `serve`. A directory name matches that name
 at any depth; a path containing slashes is relative to `--subdir`. Glob patterns

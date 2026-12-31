@@ -82,7 +82,9 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
   frontmatter, and handles remote MDX imports, assets, and code-fence metadata.
   Undefined MDX components render inline placeholders and are reported in the
-  Audit page instead of crashing the page.
+  Audit page instead of crashing the page. If an MDX page fails compilation or
+  rendering for any other reason, the build falls back to showing its raw
+  source instead of aborting.
 - **Cross-source links:** link between mounted sources with
   `[label](source:<source-name>/<path>#anchor)`. Links resolve to viewer routes
   in Rspress or relative paths in mdBook, and `scan` validates the target source,
@@ -379,7 +381,9 @@ include an **Audit** page in the top navigation with broken links, anchors,
 missing local assets, and missing MDX components. Missing images remain visibly
 broken and are reported as warnings without aborting the build. Undefined MDX
 components render visible placeholders around their children and are reported
-as audit warnings without aborting page rendering. Site-root-relative links that cannot be
+as audit warnings without aborting page rendering. If a page still fails MDX
+compilation or React rendering, the build retries it as a raw-source code block
+instead of failing. Site-root-relative links that cannot be
 mapped to scanned source files are left unverified because their route mapping
 belongs to the source site's own build configuration.
 

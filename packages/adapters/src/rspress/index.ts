@@ -268,6 +268,26 @@ function rewriteReadmeLinks(
   return rewritten;
 }
 
+const fallbackManifestFile = ".darkly-fallback.json";
+
+function frontmatterBlock(content: string): RegExpMatchArray | null {
+  return content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
+}
+
+function rawSourceFallbackPage(stagedContent: string, rawContent: string): string {
+  const stagedFrontmatter = frontmatterBlock(stagedContent)?.[0] ?? "";
+  const frontmatter = stagedFrontmatter
+    ? `${stagedFrontmatter}${stagedFrontmatter.endsWith("\n") ? "" : "\n"}`
+    : "";
+  const rawFrontmatter = frontmatterBlock(rawContent)?.[0] ?? "";
+  const rawBody = rawFrontmatter ? rawContent.slice(rawFrontmatter.length) : rawContent;
+  const longestBacktickRun = Math.max(0, ...(rawBody.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
+  const warning = "> This page could not be rendered as MDX. Its raw source is shown below.";
+  const source = `${warning}\n\n${fence}text\n${rawBody}${rawBody.endsWith("\n") ? "" : "\n"}${fence}\n`;
+  return `${frontmatter}${frontmatter ? "\n" : ""}${source}`;
+}
+
 function sanitizeFrontmatter(content: string, filePath: string, audience?: AudienceId): string {
   const block = content.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!block) return content;
@@ -1245,6 +1265,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   ].sort();
   const hasMissingComponents = missingComponents.length > 0;
   const themeRequired = Boolean(stagingSite.audience) || hasMissingComponents;
+  const fallbackPages: Record<string, string> = {};
   const hasRootIndexPage = stagingSite.pages.some((page) =>
     /^index\.mdx?$/i.test(stagedPath(page)),
   );
@@ -1255,6 +1276,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     "rspress.config.mjs",
     "darkly-theme.css",
     ".darkly-manifest.json",
+    fallbackManifestFile,
     ...(stagingSite.audience ? ["darkly-audience.tsx"] : []),
     ...(hasMissingComponents ? ["darkly-missing-components.tsx"] : []),
     ...(themeRequired ? ["theme/index.tsx"] : []),
@@ -1283,8 +1305,10 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
             : {}),
         })
       : page.audience;
+    const sanitizedContent = sanitizeFrontmatter(page.content, destination, audience);
+    fallbackPages[stagedPath(page)] = rawSourceFallbackPage(sanitizedContent, page.content);
     const content = normalizeAssetReferences(
-      normalizeCodeFenceLanguages(sanitizeFrontmatter(page.content, destination, audience)),
+      normalizeCodeFenceLanguages(sanitizedContent),
       stagingSite,
       page,
       compatibilityImports,
@@ -1340,6 +1364,10 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   await writeIfChanged(
     join(siteDir, ".darkly-manifest.json"),
     `${JSON.stringify({ files: [...expectedFiles].sort() }, null, 2)}\n`,
+  );
+  await writeIfChanged(
+    join(siteDir, fallbackManifestFile),
+    `${JSON.stringify(fallbackPages, null, 2)}\n`,
   );
 }
 
@@ -1456,16 +1484,23 @@ export async function startRspressPreview(
   };
 }
 
-export function runRspress(
+interface RspressRunResult {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  output: string;
+}
+
+function runRspressProcess(
   siteDir: string,
   command: "dev" | "build",
-  options: RspressRunOptions = {},
-): Promise<void> {
+  options: RspressRunOptions,
+): Promise<RspressRunResult> {
   return new Promise((resolvePromise, reject) => {
     const args = [rspressBin, command];
     const port = options.port ?? 3000;
     if (command === "dev") args.push("--host", "127.0.0.1", "--port", String(port));
     const showOutput = options.verbose === true;
+    const bufferBuildOutput = command === "build" && !showOutput;
     const child = spawn(process.execPath, args, {
       cwd: siteDir,
       stdio: ["inherit", "pipe", "pipe"],
@@ -1474,6 +1509,7 @@ export function runRspress(
     let ready = false;
     let pendingOutput = "";
     let capturedOutput = "";
+    let output = "";
     const cleanup = () => {
       process.off("SIGINT", forwardSignal);
       process.off("SIGTERM", forwardSignal);
@@ -1503,24 +1539,31 @@ export function runRspress(
     process.once("SIGINT", forwardSignal);
     process.once("SIGTERM", forwardSignal);
     child.stdout?.on("data", (chunk: Buffer) => {
-      const output = chunk.toString();
+      const text = chunk.toString();
+      output = `${output}${text}`;
+      if (bufferBuildOutput) return;
       if (showOutput) {
-        process.stdout.write(output);
+        process.stdout.write(text);
       } else {
-        capturedOutput = `${capturedOutput}${output}`.slice(-32_768);
+        capturedOutput = `${capturedOutput}${text}`.slice(-32_768);
       }
-      pendingOutput += output;
+      pendingOutput += text;
       const lines = pendingOutput.split(/\r?\n/);
       pendingOutput = lines.pop() ?? "";
       for (const line of lines) {
         const localUrl = line.replace(ansiColorCodes, "").match(/\bLocal:\s+(https?:\/\/\S+)/)?.[1];
         if (command === "dev" && localUrl) probeServer(localUrl);
-        if (!showOutput && /\b(error|failed|fatal|exception)\b/i.test(line)) {
+        if (command === "dev" && !showOutput && /\b(error|failed|fatal|exception)\b/i.test(line)) {
           process.stdout.write(`${line}\n`);
         }
       }
     });
-    child.stderr?.on("data", (chunk: Buffer) => process.stderr.write(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => {
+      const text = chunk.toString();
+      output = `${output}${text}`;
+      if (bufferBuildOutput) return;
+      process.stderr.write(text);
+    });
     child.once("error", (error) => {
       closed = true;
       cleanup();
@@ -1529,18 +1572,108 @@ export function runRspress(
     child.once("close", (code, signal) => {
       closed = true;
       cleanup();
-      if (code !== 0 && !showOutput && capturedOutput) process.stderr.write(capturedOutput);
-      if (code === 0) {
-        resolvePromise();
-      } else if (signal === "SIGINT" || signal === "SIGTERM") {
-        resolvePromise();
-      } else {
-        reject(
-          new Error(
-            `Rspress ${command} exited ${signal ? `from signal ${signal}` : `with code ${code}`}.`,
-          ),
-        );
-      }
+      resolvePromise({ code, signal, output: output.slice(-131_072) });
     });
   });
+}
+
+function routeFromStagedPath(path: string): string {
+  const route = path.replace(/\.mdx?$/i, "").replace(/(?:^|\/)index$/i, "");
+  return route ? `/${route}/` : "/";
+}
+
+function normalizedRoute(route: string): string {
+  const normalized = route.replace(/\/+$/, "") || "/";
+  return normalized.startsWith("/") ? normalized : `/${normalized}`;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function failedFallbackPages(output: string, pageKeys: string[]): string[] {
+  const normalizedOutput = output.replaceAll("\\", "/").replace(ansiColorCodes, "");
+  const matched = new Set<string>();
+  for (const match of normalizedOutput.matchAll(
+    /Page\s+["']([^"']+)["']\s+SSG(?:-MD)?\s+rendering failed/gi,
+  )) {
+    const route = match[1];
+    if (!route) continue;
+    const expected = normalizedRoute(route);
+    for (const key of pageKeys) {
+      if (normalizedRoute(routeFromStagedPath(key)) === expected) matched.add(key);
+    }
+  }
+  for (const key of pageKeys) {
+    const pattern = new RegExp(`(?:^|[\\s"'(/\\\\])docs/${escapeRegExp(key)}(?=$|[\\s:)"'\\\\])`);
+    if (pattern.test(normalizedOutput)) matched.add(key);
+  }
+  return pageKeys.filter((key) => matched.has(key));
+}
+
+async function readFallbackPages(siteDir: string): Promise<Record<string, string>> {
+  try {
+    const value: unknown = JSON.parse(await readFile(join(siteDir, fallbackManifestFile), "utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
+    throw error;
+  }
+}
+
+async function runRspressBuild(siteDir: string, options: RspressRunOptions): Promise<void> {
+  const fallbackPages = await readFallbackPages(siteDir);
+  const applied = new Set<string>();
+  while (true) {
+    const result = await runRspressProcess(siteDir, "build", options);
+    if (result.code === 0 || result.signal === "SIGINT" || result.signal === "SIGTERM") return;
+    if (result.code !== 0) {
+      const failedPages = failedFallbackPages(result.output, Object.keys(fallbackPages)).filter(
+        (key) => !applied.has(key),
+      );
+      if (failedPages.length > 0) {
+        for (const key of failedPages) {
+          await writeFile(
+            join(siteDir, "docs", safeRelativePath(key)),
+            fallbackPages[key]!,
+            "utf8",
+          );
+          applied.add(key);
+        }
+        console.warn(
+          `Page(s) failed MDX evaluation; showing raw source instead: ${failedPages.join(", ")}`,
+        );
+        await rm(join(siteDir, "doc_build"), { recursive: true, force: true });
+        await rm(join(siteDir, "node_modules", ".cache"), { recursive: true, force: true });
+        await rm(join(siteDir, "node_modules", ".rspress"), { recursive: true, force: true });
+        continue;
+      }
+      if (!options.verbose && result.output) process.stderr.write(result.output);
+    }
+    throw new Error(
+      `Rspress build exited ${result.signal ? `from signal ${result.signal}` : `with code ${result.code}`}.`,
+    );
+  }
+}
+
+export async function runRspress(
+  siteDir: string,
+  command: "dev" | "build",
+  options: RspressRunOptions = {},
+): Promise<void> {
+  if (command === "build") {
+    await runRspressBuild(siteDir, options);
+    return;
+  }
+  const result = await runRspressProcess(siteDir, command, options);
+  if (result.code === 0 || result.signal === "SIGINT" || result.signal === "SIGTERM") return;
+  if (!options.verbose && result.output) process.stderr.write(result.output);
+  throw new Error(
+    `Rspress ${command} exited ${result.signal ? `from signal ${result.signal}` : `with code ${result.code}`}.`,
+  );
 }

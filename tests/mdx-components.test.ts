@@ -149,6 +149,47 @@ describe("missing MDX components", () => {
     }
   });
 
+  it("falls back to raw source when MDX evaluation fails during rendering", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-mdx-raw-fallback-"));
+    try {
+      await writeFile(join(root, "README.md"), "# Home\n\nHome page.\n");
+      await writeFile(
+        join(root, "broken.mdx"),
+        [
+          "export const Broken = () => {",
+          "  const theme = undefined;",
+          "  return <div>{theme.palette.primary}</div>;",
+          "};",
+          "",
+          "# Broken page",
+          "",
+          "Before.",
+          "",
+          "<Broken />",
+          "",
+          "After.",
+          "",
+        ].join("\n"),
+      );
+
+      const { stderr } = await runCli(["build", "--no-open"], root);
+      expect(stderr).toContain("showing raw source instead: broken.mdx");
+
+      const staged = await readFile(join(root, ".darkly/site/rspress/docs/broken.mdx"), "utf8");
+      expect(staged).toContain("This page could not be rendered as MDX");
+      expect(staged).toContain("const theme = undefined;");
+      expect(staged).toContain("```text");
+      const html = await readFile(join(root, ".darkly/site/rspress/doc_build/broken.html"), "utf8");
+      expect(html).toContain("This page could not be rendered as MDX");
+      expect(html).toContain("const theme = undefined;");
+      expect(html).toContain("theme.palette.primary");
+      expect(html).toContain("&lt;Broken /&gt;");
+      expect(html).not.toContain("React Router caught the following error");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("builds an MDX page with a placeholder and audit finding instead of crashing", async () => {
     const root = await mkdtemp(join(tmpdir(), "darkly-mdx-build-"));
     try {
