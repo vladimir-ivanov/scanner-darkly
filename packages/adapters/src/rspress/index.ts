@@ -673,12 +673,47 @@ export default function DarklyAudience({ tabs = [], routes = {}, base = "/" }) {
       window.localStorage.setItem(STORAGE_KEY, active);
     } catch {}
     const apply = () => {
-      document.querySelectorAll(".rp-sidebar-item[data-context]").forEach((element) => {
-        const hidden = active !== ALL && element.getAttribute("data-context") !== active;
-        element.style.display = hidden ? "none" : "";
-        if (hidden) element.setAttribute("data-darkly-audience-hidden", "true");
-        else element.removeAttribute("data-darkly-audience-hidden");
-      });
+      document
+        .querySelectorAll('[data-darkly-audience-hidden="true"]')
+        .forEach((element) => element.removeAttribute("data-darkly-audience-hidden"));
+      if (active !== ALL) {
+        document.querySelectorAll(".rp-sidebar-item[data-context]").forEach((element) => {
+          if (element.getAttribute("data-context") !== active) {
+            element.setAttribute("data-darkly-audience-hidden", "true");
+          }
+        });
+        const groups = Array.from(document.querySelectorAll(".rp-sidebar-group")).reverse();
+        for (const group of groups) {
+          const wrapper = group.nextElementSibling;
+          if (!wrapper || !wrapper.querySelector(".rp-sidebar-group__items")) continue;
+          const hasVisibleContent = Array.from(wrapper.querySelectorAll(".rp-sidebar-item")).some(
+            (item) => item.getAttribute("data-darkly-audience-hidden") !== "true",
+          );
+          if (hasVisibleContent) continue;
+          wrapper.setAttribute("data-darkly-audience-hidden", "true");
+          if (group.tagName !== "A" || !group.hasAttribute("href")) {
+            group.setAttribute("data-darkly-audience-hidden", "true");
+          }
+        }
+      }
+      const sidebar = document.querySelector(".rp-doc-layout__sidebar");
+      if (!sidebar) return;
+      const visibleItems = Array.from(
+        sidebar.querySelectorAll(".rp-sidebar-item:not(.rp-sidebar-group), .rp-sidebar-group[href]"),
+      ).filter((element) => element.getAttribute("data-darkly-audience-hidden") !== "true");
+      let empty = sidebar.querySelector(".darkly-audience-empty");
+      if (active !== ALL && visibleItems.length === 0) {
+        if (!empty) {
+          empty = document.createElement("div");
+          empty.className = "darkly-audience-empty";
+          empty.setAttribute("role", "status");
+          empty.textContent = "No pages in this view.";
+        }
+        if (!empty.isConnected) sidebar.appendChild(empty);
+        empty.hidden = false;
+      } else if (empty) {
+        empty.hidden = true;
+      }
     };
     apply();
     const sidebar = document.querySelector(".rp-doc-layout__sidebar") || document.body;

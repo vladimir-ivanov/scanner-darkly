@@ -315,7 +315,8 @@ When `required = true`, missing or invalid audience metadata produces an
 `audience/missing` or `audience/invalid` warning in `darkly scan` and the
 Rspress **Audit** page while rendering continues with the fallback. In Rspress,
 an audience switcher in the top navigation filters sidebar navigation while
-every page keeps its canonical URL. With the mdBook target,
+every page keeps its canonical URL. Sidebar sections with no matching pages are
+hidden, and an empty sidebar shows "No pages in this view." With the mdBook target,
 `viewer.mdbook.audience_as = "parts"`
 (the default) groups `SUMMARY.md` chapters into parts in the configured tab
 order and labels.

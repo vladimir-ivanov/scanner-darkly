@@ -250,6 +250,10 @@ describe("Rspress audience views", () => {
       const component = await readFile(join(siteDir, "darkly-audience.tsx"), "utf8");
       expect(component).toContain("Audience view");
       expect(component).toContain("rp-sidebar-item[data-context]");
+      expect(component).toContain("rp-sidebar-group");
+      expect(component).toContain("No pages in this view.");
+      expect(component).toContain("darkly-audience-empty");
+      expect(component).not.toContain("element.style.display");
       expect(component).toContain("localStorage");
       const theme = await readFile(join(siteDir, "theme/index.tsx"), "utf8");
       expect(theme).toContain("@rspress/core/theme-original");
@@ -260,6 +264,8 @@ describe("Rspress audience views", () => {
       expect(theme).toContain('"/demo/loose/":"consume"');
       const themeCss = await readFile(join(siteDir, "darkly-theme.css"), "utf8");
       expect(themeCss).toContain(".rp-nav .darkly-audience");
+      expect(themeCss).toContain('[data-darkly-audience-hidden="true"]');
+      expect(themeCss).toContain(".darkly-audience-empty");
       expect(themeCss).not.toContain("position: fixed;\n  left: 1.25rem");
       const manifest = JSON.parse(
         await readFile(join(siteDir, ".darkly-manifest.json"), "utf8"),

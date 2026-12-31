@@ -265,8 +265,18 @@ body {
   color: #10233a;
 }
 
-.rp-sidebar-item[data-darkly-audience-hidden="true"] {
+[data-darkly-audience-hidden="true"] {
   display: none !important;
+}
+
+.darkly-audience-empty {
+  margin: 0.5rem 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px dashed var(--rp-c-divider-light);
+  border-radius: var(--rp-radius-small);
+  background: var(--rp-c-bg-soft);
+  color: var(--rp-c-text-2);
+  font-size: 0.8rem;
 }
 
 @media (max-width: 640px) {
