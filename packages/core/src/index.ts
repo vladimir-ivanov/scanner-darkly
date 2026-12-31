@@ -1,4 +1,4 @@
-export { ConfigError, loadConfig, parseConfig } from "./config/load.js";
+export { ConfigError, loadConfig, loadConfigIfExists, parseConfig } from "./config/load.js";
 export { configSchema, type DarklyConfig } from "./config/schema.js";
 export {
   discoverSources,

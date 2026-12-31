@@ -1,5 +1,8 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseConfig } from "../packages/core/src/config/load.js";
+import { loadConfigIfExists, parseConfig } from "../packages/core/src/config/load.js";
 
 describe("darkly config", () => {
   it("loads defaults for an empty config", () => {
@@ -17,6 +20,20 @@ describe("darkly config", () => {
       "guideline",
     ]);
     expect(config.audience.fallback).toBe("consume");
+  });
+
+  it("returns undefined only when the configuration file does not exist", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-config-optional-"));
+    try {
+      const configPath = join(root, "darkly.toml");
+      expect(await loadConfigIfExists(configPath)).toBeUndefined();
+
+      await writeFile(configPath, '[[sources]]\nname = "docs"\npath = "."\nmount = "/"\n');
+      const config = await loadConfigIfExists(configPath);
+      expect(config?.sources[0]?.name).toBe("docs");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("accepts audience fallback and source audience defaults", () => {

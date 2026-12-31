@@ -34,6 +34,7 @@ import {
   generateServiceTopologyGraph,
   generateWorkspaceDependencyGraph,
   loadConfig,
+  loadConfigIfExists,
   parseConfig,
   queryImpact,
   resolveAudience,
@@ -54,6 +55,17 @@ import { startSpinner, withSpinner } from "./spinner.js";
 
 const program = new Command();
 const defaultConfigPath = "darkly.toml";
+const localModeConfig = `[[sources]]
+name = "local"
+path = "."
+mount = "/"
+`;
+
+async function loadRuntimeConfig(configPath: string) {
+  const absoluteConfigPath = resolve(configPath);
+  const config = await loadConfigIfExists(absoluteConfigPath);
+  return config ?? parseConfig(localModeConfig, absoluteConfigPath);
+}
 
 interface SourceOverride {
   url: string;
@@ -140,13 +152,20 @@ async function promptForDiagramGenerators(
 }
 
 async function appendDiagramConfig(configPath: string, enabled: DiagramGenerator[]): Promise<void> {
-  const existing = await readFile(configPath, "utf8");
+  let existing: string | undefined;
+  try {
+    existing = await readFile(configPath, "utf8");
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
   const values = enabled.map((name) => JSON.stringify(name)).join(", ");
-  await writeFile(
-    configPath,
-    `${existing.trimEnd()}\n\n[diagrams]\nenabled = [${values}]\nmount = "/architecture"\n`,
-    "utf8",
-  );
+  const diagrams = `[diagrams]\nenabled = [${values}]\nmount = "/architecture"\n`;
+  const next =
+    existing === undefined
+      ? `${localModeConfig}\n${diagrams}`
+      : `${existing.trimEnd()}\n\n${diagrams}`;
+  await mkdir(dirname(configPath), { recursive: true });
+  await writeFile(configPath, next, "utf8");
 }
 
 function diagramPage(
@@ -498,7 +517,7 @@ async function collectExportPages(
     throw new Error("--ref and --subdir require --source.");
   }
   const absoluteConfigPath = resolve(configPath);
-  const config = await loadConfig(absoluteConfigPath);
+  const config = await loadRuntimeConfig(absoluteConfigPath);
   const configDirectory = dirname(absoluteConfigPath);
   const selectedSources = configuredSources(config, sourceOverrides(sources, ref, subdir), exclude);
   if (selectedSources.length === 0) {
@@ -563,7 +582,7 @@ async function collectImpactModel(configPath: string, options: ImpactSourceOptio
     throw new Error("--ref and --subdir require --source.");
   }
   const absoluteConfigPath = resolve(configPath);
-  const config = await loadConfig(absoluteConfigPath);
+  const config = await loadRuntimeConfig(absoluteConfigPath);
   const configDirectory = dirname(absoluteConfigPath);
   const selectedSources = configuredSources(config, sourceOverrides(sources, ref, subdir), exclude);
   if (selectedSources.length === 0) {
@@ -685,7 +704,7 @@ async function prepareSite(
   allowDiagramPrompt = false,
 ) {
   const absoluteConfigPath = resolve(configPath);
-  const config = await loadConfig(absoluteConfigPath);
+  const config = await loadRuntimeConfig(absoluteConfigPath);
   const selectedSources = configuredSources(config, sourceOverride, additionalExcludes);
   if (selectedSources.length === 0) {
     throw new Error(`No sources configured in ${absoluteConfigPath}.`);
@@ -991,7 +1010,7 @@ async function startServer(
       undefined,
       additionalExcludes,
     );
-    const config = await loadConfig(resolve(configPath));
+    const config = await loadRuntimeConfig(configPath);
     if (config.viewer.target === "mdbook") {
       await runMdBook(siteDir, "serve", config.viewer.mdbook.binary, portToUse);
     } else {
@@ -1258,7 +1277,7 @@ program
           throw new Error("--ref and --subdir require --source.");
         }
         const absoluteConfigPath = resolve(configPath);
-        const config = await loadConfig(absoluteConfigPath);
+        const config = await loadRuntimeConfig(absoluteConfigPath);
         const configDirectory = dirname(absoluteConfigPath);
         const selectedSources = configuredSources(
           config,
@@ -1525,7 +1544,7 @@ program
   .action(async ({ config: configPath }: { config: string }) => {
     try {
       const absoluteConfigPath = resolve(configPath);
-      const config = await loadConfig(absoluteConfigPath);
+      const config = await loadRuntimeConfig(absoluteConfigPath);
       const cacheDir = resolve(dirname(absoluteConfigPath), config.cache_dir);
       await rm(cacheDir, { recursive: true, force: true });
       console.log(`Removed ${cacheDir}`);
@@ -1592,7 +1611,7 @@ program
           throw new Error("--ref and --subdir require --source.");
         }
         const sourceOverride = sourceOverrides(sources, ref, subdir);
-        const config = await loadConfig(resolve(configPath));
+        const config = await loadRuntimeConfig(configPath);
         if (output && config.viewer.target !== "rspress") {
           throw new Error("--output is currently supported only for Rspress builds.");
         }

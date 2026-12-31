@@ -125,9 +125,17 @@ The default `darkly.toml` scans this repository's own Markdown, so the docs
 site is also the first real example of Scanner Darkly. GitHub repositories can
 be scanned using a `[[sources]]` `url`, or directly for a one-off build.
 
+`darkly.toml` is optional for local and one-off runs. When no configuration
+file exists, `build`, `serve`, `scan`, `export`, `impact`, and `clean` use
+default settings and scan the configuration directory (the current directory by
+default) as a local source named `local` mounted at `/`. This also lets wrapper
+scripts run `darkly build`, `darkly serve`, or `darkly export --llm` in a
+Markdown checkout or with `--source` without first creating a config file.
+`darkly config check` still requires an existing file.
+
 Use one `darkly.toml` with a `[[sources]]` entry per repository for a persistent
 multi-repo site. For one-off runs, `--source` is repeatable and overrides the
-configured sources:
+configured sources (and also works with no config file):
 
 ```sh
 npm run darkly -- build \

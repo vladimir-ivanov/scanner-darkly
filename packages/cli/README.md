@@ -10,6 +10,14 @@ generates a static site with HTML pages and assets; `serve` starts the live
 development server and watches Markdown sources for changes. Git checkouts are
 cached beneath `cache_dir/sources/`.
 
+`darkly.toml` is optional for local and one-off use. If the configuration file
+does not exist, `build`, `serve`, `scan`, `export`, `impact`, and `clean` use
+default settings and scan the configuration directory (the current directory by
+default) as a `local` source mounted at `/`. Commands using `--source` also work
+without a configuration file. Create `darkly.toml` when you need persistent site
+titles, mounts, navigation, exclusions, or diagram settings. `config check`
+still requires an existing file.
+
 ```sh
 npm run darkly -- serve
 npm run darkly -- serve --verbose
