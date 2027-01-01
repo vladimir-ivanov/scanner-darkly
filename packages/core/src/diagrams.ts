@@ -3,7 +3,7 @@ import type { StructuralArtifact } from "./scan/artifacts.js";
 export interface DiagramNode {
   id: string;
   label: string;
-  kind?: "package" | "service";
+  kind?: "package" | "service" | "type" | "topic" | "endpoint" | "contract";
   name?: string;
   path?: string;
 }
@@ -275,6 +275,29 @@ export function generateEntityRelationshipGraph(artifacts: StructuralArtifact[])
       )) {
         if (!rawTable || !body) continue;
         addSqlRelationships(sqlTableName(rawTable), body, tables, relationships);
+      }
+    }
+    if (artifact.kind === "dbml-schema") {
+      for (const match of artifact.content.matchAll(
+        /\btable\s+(?:([A-Za-z_]\w*)\.)?["`]?([A-Za-z_][\w-]*)["`]?(?:\s+as\s+[A-Za-z_]\w*)?\s*\{([\s\S]*?)^\s*\}/gim,
+      )) {
+        const table = match[2];
+        const body = match[3];
+        if (!table || !body) continue;
+        tables.add(table);
+        for (const reference of body.matchAll(
+          /\bref\s*:\s*[<>-]+\s*["`]?([A-Za-z_][\w-]*)["`]?\.[A-Za-z_]\w*/gi,
+        )) {
+          const target = reference[1];
+          if (target) relationships.push({ from: table, to: target });
+        }
+      }
+      for (const match of artifact.content.matchAll(
+        /^\s*ref(?:\s+\w+)?\s*:\s*["`]?([A-Za-z_][\w-]*)["`]?\.[A-Za-z_]\w*\s*[<>-]+\s*["`]?([A-Za-z_][\w-]*)["`]?\.[A-Za-z_]\w*/gim,
+      )) {
+        const from = match[1];
+        const to = match[2];
+        if (from && to) relationships.push({ from, to });
       }
     }
   }

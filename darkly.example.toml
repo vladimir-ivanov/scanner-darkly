@@ -1,3 +1,7 @@
+cache_dir = ".darkly"
+cache_sources = true
+refresh_sources = true
+
 [site]
 title = "Project Docs"
 base = "/"
@@ -54,3 +58,7 @@ fallback = "consume"
 #   { id = "contribute", label = "Contribute" },
 #   { id = "guideline", label = "Guidelines" },
 # ]
+
+[diagrams]
+enabled = ["workspace-deps", "repo-map", "prisma-erd", "contract-topology", "service-topology"]
+mount = "/architecture"

@@ -5,8 +5,12 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { resolveGitSource } from "../packages/cli/src/git-source.js";
-import { normalizeGitUrl } from "../packages/cli/src/git-source.js";
+import {
+  cleanupTemporaryGitSources,
+  createSparseCheckoutPatterns,
+  normalizeGitUrl,
+  resolveGitSource,
+} from "../packages/cli/src/git-source.js";
 
 const execFile = promisify(execFileCallback);
 const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
@@ -70,9 +74,19 @@ describe("Git source checkout", () => {
       await writeFile(join(repo, "README.md"), "# Second revision\n");
       await commitAll(repo, "second revision");
 
+      const reusedCheckout = await resolveGitSource(sourceUrl, "main", cache, false);
+      expect(reusedCheckout).toBe(checkout);
+      expect(await readFile(join(checkout, "README.md"), "utf8")).toContain("First revision");
+
       const refreshedCheckout = await resolveGitSource(sourceUrl, "main", cache);
       expect(refreshedCheckout).toBe(checkout);
       expect(await readFile(join(checkout, "README.md"), "utf8")).toContain("Second revision");
+      const shallow = await execFile(
+        "git",
+        ["-C", checkout, "rev-parse", "--is-shallow-repository"],
+        { encoding: "utf8" },
+      );
+      expect(shallow.stdout.trim()).toBe("true");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -256,6 +270,105 @@ describe("Git source checkout", () => {
       expect(home).toContain("Generated content for Repository.");
     } finally {
       if (generatedOutputDir) await rm(generatedOutputDir, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("sparsely checks out only documentation, assets, and structural artifacts", async () => {
+    expect(createSparseCheckoutPatterns("docs", ["**/*.md"], ["**/ignored/**"])).toEqual(
+      expect.arrayContaining([
+        "docs/**/*.md",
+        "docs/**/*.proto",
+        "docs/**/*.png",
+        "!docs/**/ignored/**",
+      ]),
+    );
+
+    const root = await mkdtemp(join(tmpdir(), "darkly-git-selective-"));
+    const repo = join(root, "repository");
+    const cache = join(root, "cache");
+    try {
+      await execFile("git", ["init", "--initial-branch=main", repo]);
+      await mkdir(join(repo, "docs", "ignored"), { recursive: true });
+      await mkdir(join(repo, "contracts"), { recursive: true });
+      await mkdir(join(repo, "proto"), { recursive: true });
+      await mkdir(join(repo, "src"), { recursive: true });
+      await writeFile(join(repo, "README.md"), "# Root\n");
+      await writeFile(join(repo, "docs", "guide.md"), "# Guide\n");
+      await writeFile(join(repo, "docs", "ignored", "secret.md"), "# Secret\n");
+      await writeFile(join(repo, "docs", "cover.png"), "image");
+      await writeFile(join(repo, "contracts", "orders.yaml"), "openapi: 3.1.0\n");
+      await writeFile(join(repo, "proto", "orders.proto"), 'syntax = "proto3";\n');
+      await writeFile(join(repo, "src", "index.ts"), "export {};\n");
+      await writeFile(join(repo, "notes.txt"), "not documentation\n");
+      await writeFile(join(repo, "package.json"), '{"name":"demo"}\n');
+      await commitAll(repo, "add selective checkout files");
+
+      const checkout = await resolveGitSource(
+        pathToFileURL(repo).href,
+        "main",
+        cache,
+        true,
+        ".",
+        true,
+        { include: ["**/*.md"], exclude: ["**/ignored/**"] },
+      );
+      expect(await readFile(join(checkout, "README.md"), "utf8")).toContain("# Root");
+      expect(await readFile(join(checkout, "docs", "guide.md"), "utf8")).toContain("# Guide");
+      expect(await readFile(join(checkout, "docs", "cover.png"), "utf8")).toBe("image");
+      expect(await readFile(join(checkout, "proto", "orders.proto"), "utf8")).toContain("proto3");
+      expect(await readFile(join(checkout, "package.json"), "utf8")).toContain("demo");
+      await expect(stat(join(checkout, "docs", "ignored"))).rejects.toThrow();
+      await expect(stat(join(checkout, "src"))).rejects.toThrow();
+      await expect(stat(join(checkout, "notes.txt"))).rejects.toThrow();
+      expect(await readFile(join(checkout, "contracts", "orders.yaml"), "utf8")).toContain(
+        "openapi",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reuses immutable commit checkouts and supports ephemeral caching", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-git-immutable-"));
+    const repo = join(root, "repository");
+    const cache = join(root, "cache");
+    try {
+      await execFile("git", ["init", "--initial-branch=main", repo]);
+      await writeFile(join(repo, "README.md"), "# Immutable\n");
+      await commitAll(repo, "first revision");
+      const commit = (
+        await execFile("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" })
+      ).stdout.trim();
+      const sourceUrl = pathToFileURL(repo).href;
+
+      const cached = await resolveGitSource(sourceUrl, commit, cache);
+      expect(await readFile(join(cached, "README.md"), "utf8")).toContain("Immutable");
+      await rm(repo, { recursive: true, force: true });
+      const offline = await resolveGitSource(sourceUrl, commit, cache, true);
+      expect(offline).toBe(cached);
+      expect(await readFile(join(offline, "README.md"), "utf8")).toContain("Immutable");
+
+      expect(cached.startsWith(cache)).toBe(true);
+
+      await execFile("git", ["init", "--initial-branch=main", repo]);
+      await writeFile(join(repo, "README.md"), "# Ephemeral\n");
+      await commitAll(repo, "ephemeral revision");
+      const transient = await resolveGitSource(
+        pathToFileURL(repo).href,
+        "main",
+        cache,
+        true,
+        ".",
+        true,
+        { cache: false },
+      );
+      expect(transient.startsWith(cache)).toBe(false);
+      expect(await readFile(join(transient, "README.md"), "utf8")).toContain("Ephemeral");
+      cleanupTemporaryGitSources();
+      await expect(stat(transient)).rejects.toThrow();
+    } finally {
+      cleanupTemporaryGitSources();
       await rm(root, { recursive: true, force: true });
     }
   });

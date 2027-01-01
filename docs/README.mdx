@@ -156,7 +156,7 @@ Or build docs from a Git source:
 npm run darkly -- build --source https://github.com/biomejs/biome --ref main
 ```
 
-The site updates as local Markdown changes. Git sources are cached, and generated files stay under `.darkly/`.
+The site updates as local Markdown changes. Git sources are cached with shallow selective sparse checkouts, and generated files stay under `.darkly/`.
 
 ## Curate a multi-repo site
 

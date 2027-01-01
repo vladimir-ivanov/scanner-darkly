@@ -78,7 +78,15 @@ export const configSchema = z
     diagrams: z
       .object({
         enabled: z
-          .array(z.enum(["workspace-deps", "repo-map", "prisma-erd", "service-topology"]))
+          .array(
+            z.enum([
+              "workspace-deps",
+              "repo-map",
+              "prisma-erd",
+              "service-topology",
+              "contract-topology",
+            ]),
+          )
           .default([]),
         mount: z.string().min(1).default("/architecture"),
       })
@@ -132,6 +140,8 @@ export const configSchema = z
       .strict()
       .prefault({}),
     cache_dir: z.string().min(1).default(".darkly"),
+    cache_sources: z.boolean().default(true),
+    refresh_sources: z.boolean().default(true),
   })
   .strict()
   .superRefine((config, context) => {

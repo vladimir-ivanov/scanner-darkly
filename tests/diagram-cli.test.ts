@@ -1,5 +1,5 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -55,6 +55,96 @@ describe("darkly init", () => {
         }),
       ).rejects.toMatchObject({ stderr: expect.stringContaining("Configuration already exists") });
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("contract topology diagrams", () => {
+  it("stages contract topology pages from protobuf and Avro IDL files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-contract-cli-"));
+    const outputDir = await mkdtemp(join(tmpdir(), "darkly-contract-output-"));
+    try {
+      await mkdir(join(root, "contracts"), { recursive: true });
+      await writeFile(
+        join(root, "README.md"),
+        "# Service docs\n\nDocumentation for the service.\n",
+      );
+      await writeFile(
+        join(root, "contracts", "orders.proto"),
+        `syntax = "proto3";
+message OrderRequest { string id = 1; }
+message OrderReply { OrderRequest order = 1; }
+service Orders {
+  rpc GetOrder (OrderRequest) returns (OrderReply);
+}
+`,
+      );
+      await writeFile(
+        join(root, "contracts", "events.avdl"),
+        `protocol Events {
+  record OrderCreated { string id; }
+}
+`,
+      );
+      const configPath = join(root, "darkly.toml");
+      await writeFile(
+        configPath,
+        `cache_dir = "cache"
+
+[audience]
+required = false
+
+[[sources]]
+name = "service"
+path = "."
+mount = "/"
+
+[diagrams]
+enabled = ["contract-topology"]
+mount = "/architecture"
+`,
+      );
+      await execFile(
+        process.execPath,
+        [
+          "--import",
+          tsxLoader,
+          cliPath,
+          "build",
+          "--config",
+          configPath,
+          "--output",
+          outputDir,
+          "--no-open",
+        ],
+        {
+          cwd: root,
+          env: { ...process.env, CI: "true", NO_COLOR: "1" },
+          timeout: 120_000,
+          maxBuffer: 10 * 1024 * 1024,
+        },
+      );
+      const staged = await readFile(
+        join(
+          root,
+          "cache",
+          "site",
+          "rspress",
+          "docs",
+          "architecture",
+          "contract-topology-service.mdx",
+        ),
+        "utf8",
+      );
+      expect(staged).toContain("service Contract Topology");
+      expect(staged).toContain("Orders");
+      expect(staged).toContain("OrderRequest");
+      expect(staged).toContain("Events");
+      expect(staged).toContain("<svg");
+      await expect(stat(join(outputDir, "index.html"))).resolves.toBeDefined();
+    } finally {
+      await rm(outputDir, { recursive: true, force: true });
       await rm(root, { recursive: true, force: true });
     }
   });

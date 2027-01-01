@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { execFile as execFileCallback } from "node:child_process";
-import { lstat, mkdir, rm } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { artifactPatterns, documentationAssetExtensions } from "@darkly/core";
 
 const execFile = promisify(execFileCallback);
 
@@ -118,6 +121,86 @@ export async function resolveGitMetadata(directory: string): Promise<GitMetadata
   };
 }
 
+export interface GitSourceOptions {
+  include?: readonly string[];
+  exclude?: readonly string[];
+  cache?: boolean;
+}
+
+const defaultIncludePatterns = ["**/*.md", "**/*.mdx"];
+
+function normalizeSparsePattern(
+  pattern: string,
+  prefix: string,
+  forceNegate: boolean,
+): string | undefined {
+  let value = pattern.trim().replaceAll("\\", "/");
+  if (!value) return undefined;
+  const localNegation = value.startsWith("!");
+  if (localNegation) value = value.slice(1);
+  value = value
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+  if (!value) return undefined;
+  const combined = prefix ? `${prefix}/${value}` : value;
+  const negated = localNegation !== forceNegate;
+  return `${negated ? "!" : ""}${combined}`;
+}
+
+export function createSparseCheckoutPatterns(
+  subdir: string,
+  include: readonly string[] = defaultIncludePatterns,
+  exclude: readonly string[] = [],
+): string[] {
+  const normalizedSubdir = subdir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  const prefix = normalizedSubdir && normalizedSubdir !== "." ? normalizedSubdir : "";
+  const patterns: string[] = [];
+  const add = (pattern: string | undefined) => {
+    if (pattern && !patterns.includes(pattern)) patterns.push(pattern);
+  };
+  for (const pattern of include) add(normalizeSparsePattern(pattern, prefix, false));
+  for (const pattern of artifactPatterns) add(normalizeSparsePattern(pattern, prefix, false));
+  for (const extension of documentationAssetExtensions) {
+    add(normalizeSparsePattern(`**/*.${extension}`, prefix, false));
+  }
+  for (const pattern of exclude) add(normalizeSparsePattern(pattern, prefix, true));
+  return patterns;
+}
+
+async function applySparseCheckout(
+  checkoutDir: string,
+  patterns: readonly string[],
+  nonInteractive: boolean,
+): Promise<void> {
+  await runGit(
+    ["sparse-checkout", "set", "--no-cone", "--", ...patterns],
+    checkoutDir,
+    nonInteractive,
+  );
+}
+
+const temporaryCheckoutRoots = new Set<string>();
+let temporaryCleanupRegistered = false;
+
+function registerTemporaryCheckout(root: string): void {
+  temporaryCheckoutRoots.add(root);
+  if (temporaryCleanupRegistered) return;
+  temporaryCleanupRegistered = true;
+  process.once("exit", () => cleanupTemporaryGitSources());
+}
+
+export function cleanupTemporaryGitSources(): void {
+  for (const root of temporaryCheckoutRoots) {
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch {
+      // Best-effort temp cleanup on process exit.
+    }
+  }
+  temporaryCheckoutRoots.clear();
+}
+
 export async function resolveGitSource(
   url: string,
   ref: string,
@@ -125,6 +208,7 @@ export async function resolveGitSource(
   refresh = true,
   subdir = ".",
   nonInteractive = true,
+  options: GitSourceOptions = {},
 ): Promise<string> {
   validateGitUrl(url);
   if (!ref || ref.startsWith("-") || hasControlCharacter(ref)) {
@@ -132,10 +216,25 @@ export async function resolveGitSource(
   }
 
   const normalizedUrl = normalizeGitUrl(url);
-  const cacheKey = createHash("sha256").update(`${normalizedUrl}\0${ref}`).digest("hex");
-  const checkoutDir = join(sourcesCacheDir, `${cacheSlug(normalizedUrl)}-${cacheKey.slice(0, 12)}`);
+  const normalizedSubdir = subdir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "") || ".";
+  const sparsePatterns = createSparseCheckoutPatterns(
+    normalizedSubdir,
+    options.include ?? defaultIncludePatterns,
+    options.exclude ?? [],
+  );
+  const cacheKey = createHash("sha256")
+    .update(`${normalizedUrl}\0${ref}\0${normalizedSubdir}\0${sparsePatterns.join("\0")}`)
+    .digest("hex");
+  const useCache = options.cache !== false;
+  let checkoutDir: string;
+  if (useCache) {
+    checkoutDir = join(sourcesCacheDir, `${cacheSlug(normalizedUrl)}-${cacheKey.slice(0, 12)}`);
+  } else {
+    const temporaryRoot = await mkdtemp(join(tmpdir(), "darkly-git-"));
+    registerTemporaryCheckout(temporaryRoot);
+    checkoutDir = join(temporaryRoot, "repository");
+  }
   const rawSha = /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(ref);
-  const sparseSubdir = subdir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
   let exists = false;
   let needsFetch = refresh;
   try {
@@ -144,9 +243,23 @@ export async function resolveGitSource(
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
   }
 
+  if (exists) {
+    const valid = await runGit(["rev-parse", "--is-inside-work-tree"], checkoutDir).then(
+      (result) => result === "true",
+      () => false,
+    );
+    if (!valid) {
+      needsFetch = true;
+      await rm(checkoutDir, { recursive: true, force: true });
+      exists = false;
+    }
+  }
+
+  let created = false;
+  let applySparse = false;
   if (!exists) {
     needsFetch = true;
-    await mkdir(sourcesCacheDir, { recursive: true });
+    if (useCache) await mkdir(sourcesCacheDir, { recursive: true });
     await runGit(
       [
         "clone",
@@ -161,29 +274,16 @@ export async function resolveGitSource(
       undefined,
       nonInteractive,
     );
+    created = true;
+    applySparse = true;
   } else {
-    const valid = await runGit(["rev-parse", "--is-inside-work-tree"], checkoutDir).then(
-      (result) => result === "true",
-      () => false,
-    );
-    if (!valid) {
+    const currentHead = await tryRunGit(["rev-parse", "--verify", "HEAD"], checkoutDir);
+    if (!currentHead) {
       needsFetch = true;
-      await rm(checkoutDir, { recursive: true, force: true });
-      await mkdir(sourcesCacheDir, { recursive: true });
-      await runGit(
-        [
-          "clone",
-          "--filter=blob:none",
-          "--no-checkout",
-          "--no-tags",
-          ...(rawSha ? [] : ["--depth=1"]),
-          "--",
-          url,
-          checkoutDir,
-        ],
-        undefined,
-        nonInteractive,
-      );
+      applySparse = true;
+    } else if (rawSha && refresh) {
+      // Commit SHAs are immutable; reuse the cached checkout without refetching.
+      needsFetch = currentHead.toLowerCase() !== ref.toLowerCase();
     }
   }
 
@@ -193,15 +293,12 @@ export async function resolveGitSource(
       checkoutDir,
       nonInteractive,
     );
-    await runGit(["checkout", "--force", "--detach", "FETCH_HEAD"], checkoutDir, nonInteractive);
-  }
-
-  if (sparseSubdir && sparseSubdir !== ".") {
-    await runGit(
-      ["sparse-checkout", "set", "--cone", "--", sparseSubdir],
-      checkoutDir,
-      nonInteractive,
-    );
+    if (applySparse) await applySparseCheckout(checkoutDir, sparsePatterns, nonInteractive);
+    const fetchHead = await runGit(["rev-parse", "FETCH_HEAD"], checkoutDir, nonInteractive);
+    const currentHead = created ? undefined : await tryRunGit(["rev-parse", "HEAD"], checkoutDir);
+    if (created || currentHead !== fetchHead) {
+      await runGit(["checkout", "--force", "--detach", "FETCH_HEAD"], checkoutDir, nonInteractive);
+    }
   }
 
   return checkoutDir;

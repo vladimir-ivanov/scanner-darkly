@@ -20,6 +20,8 @@ describe("darkly config", () => {
       "guideline",
     ]);
     expect(config.audience.fallback).toBe("consume");
+    expect(config.cache_sources).toBe(true);
+    expect(config.refresh_sources).toBe(true);
   });
 
   it("returns undefined only when the configuration file does not exist", async () => {
@@ -107,14 +109,24 @@ audience_defaults = [
     expect(config.nav.collapse_chains).toBe(true);
   });
 
+  it("accepts Git source cache and refresh flags", () => {
+    const config = parseConfig(
+      "cache_sources = false\nrefresh_sources = false\n",
+      "/repo/darkly.toml",
+    );
+
+    expect(config.cache_sources).toBe(false);
+    expect(config.refresh_sources).toBe(false);
+  });
+
   it("accepts opt-in diagram generators and a custom mount", () => {
     const config = parseConfig(
-      '[diagrams]\nenabled = ["workspace-deps", "repo-map", "prisma-erd"]\nmount = "/architecture"\n',
+      '[diagrams]\nenabled = ["workspace-deps", "repo-map", "prisma-erd", "contract-topology"]\nmount = "/architecture"\n',
       "/repo/darkly.toml",
     );
 
     expect(config.diagrams).toEqual({
-      enabled: ["workspace-deps", "repo-map", "prisma-erd"],
+      enabled: ["workspace-deps", "repo-map", "prisma-erd", "contract-topology"],
       mount: "/architecture",
     });
   });

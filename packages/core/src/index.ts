@@ -13,7 +13,9 @@ export { scanLocalSource, type ScannedDocument } from "./scan/discover.js";
 export { filterShortReadmes } from "./scan/readme-filter.js";
 export {
   ArtifactDetector,
+  artifactPatterns,
   detectArtifacts,
+  documentationAssetExtensions,
   type ArtifactKind,
   type StructuralArtifact,
 } from "./scan/artifacts.js";
@@ -28,6 +30,7 @@ export {
   type DiagramNode,
   type DiagramSource,
 } from "./diagrams.js";
+export { generateContractTopologyGraph } from "./contracts.js";
 export {
   generateLlmExport,
   mountedPagePath,

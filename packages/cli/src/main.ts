@@ -25,9 +25,11 @@ import {
 import {
   buildImpactModel,
   discoverSources,
+  documentationAssetExtensions,
   filterShortReadmes,
   detectArtifacts,
   formatDiscoveredSourcesToml,
+  generateContractTopologyGraph,
   generateEntityRelationshipGraph,
   generateLlmExport,
   generateRepositoryGraph,
@@ -67,6 +69,14 @@ async function loadRuntimeConfig(configPath: string) {
   return config ?? parseConfig(localModeConfig, absoluteConfigPath);
 }
 
+function sourceCacheSettings(config: Awaited<ReturnType<typeof loadConfig>>) {
+  const cliOptions = program.opts() as { cache?: boolean; refresh?: boolean };
+  return {
+    cache: config.cache_sources && cliOptions.cache !== false,
+    refresh: config.refresh_sources && cliOptions.refresh !== false,
+  };
+}
+
 interface SourceOverride {
   url: string;
   ref?: string;
@@ -94,10 +104,24 @@ function normalizeExcludePattern(value: string): string {
   return trimmed.includes("/") ? `${trimmed}/**` : `**/${trimmed}/**`;
 }
 
-const localAssetExtension =
-  /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|ico|pdf|mp4|webm|mp3|ogg|wav|woff2?|ttf|otf)$/i;
+const localAssetExtension = new RegExp(`\\.(?:${documentationAssetExtensions.join("|")})$`, "i");
 
-type DiagramGenerator = "workspace-deps" | "repo-map" | "prisma-erd" | "service-topology";
+type DiagramGenerator =
+  | "workspace-deps"
+  | "repo-map"
+  | "prisma-erd"
+  | "service-topology"
+  | "contract-topology";
+
+const contractArtifactKinds = [
+  "protobuf-schema",
+  "avro-idl",
+  "avro-schema",
+  "graphql-schema",
+  "asyncapi-contract",
+  "openapi-contract",
+  "kafka-contract",
+];
 
 interface SourceArtifacts {
   name: string;
@@ -119,8 +143,15 @@ function suggestedDiagramGenerators(
     generators.push("workspace-deps");
   }
   if (sourceCount > 1) generators.push("repo-map");
-  if (artifacts.some((artifact) => ["prisma-schema", "sql-schema"].includes(artifact.kind))) {
+  if (
+    artifacts.some((artifact) =>
+      ["prisma-schema", "sql-schema", "dbml-schema"].includes(artifact.kind),
+    )
+  ) {
     generators.push("prisma-erd");
+  }
+  if (artifacts.some((artifact) => contractArtifactKinds.includes(artifact.kind))) {
+    generators.push("contract-topology");
   }
   if (artifacts.some((artifact) => artifact.kind === "docker-compose")) {
     generators.push("service-topology");
@@ -243,6 +274,22 @@ function createDiagramPages(
     const graph = generateEntityRelationshipGraph(artifacts);
     if (graph.nodes.length > 0) {
       generated.push(diagramPage("Data Model", "data-model.md", mount, graph, target));
+    }
+  }
+  if (enabled.includes("contract-topology")) {
+    for (const group of sourceGroups) {
+      const graph = generateContractTopologyGraph(group.artifacts);
+      if (graph.nodes.length > 0) {
+        generated.push(
+          diagramPage(
+            `${group.name} Contract Topology`,
+            `contract-topology-${group.name.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}.md`,
+            mount,
+            graph,
+            target,
+          ),
+        );
+      }
     }
   }
   if (enabled.includes("service-topology")) {
@@ -523,6 +570,7 @@ async function collectExportPages(
   if (selectedSources.length === 0) {
     throw new Error(`No sources configured in ${absoluteConfigPath}.`);
   }
+  const sourceCache = sourceCacheSettings(config);
 
   const pages: LlmExportPage[] = [];
   for (const configuredSource of selectedSources) {
@@ -535,9 +583,14 @@ async function collectExportPages(
         configuredSource.url,
         configuredSource.ref,
         resolve(configDirectory, config.cache_dir, "sources"),
-        true,
+        sourceCache.refresh,
         configuredSource.subdir,
         program.opts().nonInteractive === true || process.env.CI === "true",
+        {
+          include: configuredSource.include,
+          exclude: configuredSource.exclude,
+          cache: sourceCache.cache,
+        },
       );
     } else {
       sourceRoot = resolve(configDirectory, configuredSource.path ?? "");
@@ -590,6 +643,7 @@ async function collectImpactModel(configPath: string, options: ImpactSourceOptio
   }
   const groups = [];
   const documents = [];
+  const sourceCache = sourceCacheSettings(config);
   for (const configuredSource of selectedSources) {
     if (!configuredSource.url && !configuredSource.path) {
       throw new Error(`Source "${configuredSource.name}" has no repository URL or local path.`);
@@ -600,9 +654,14 @@ async function collectImpactModel(configPath: string, options: ImpactSourceOptio
         configuredSource.url,
         configuredSource.ref,
         resolve(configDirectory, config.cache_dir, "sources"),
-        true,
+        sourceCache.refresh,
         configuredSource.subdir,
         program.opts().nonInteractive === true || process.env.CI === "true",
+        {
+          include: configuredSource.include,
+          exclude: configuredSource.exclude,
+          cache: sourceCache.cache,
+        },
       );
     } else {
       sourceRoot = resolve(configDirectory, configuredSource.path ?? "");
@@ -685,7 +744,9 @@ program
     styleSubcommandDescription: (text) => chalk.dim(text),
   })
   .option("--timings", "print per-stage timings (available in a later milestone)")
-  .option("--non-interactive", "disable Git credential prompts");
+  .option("--non-interactive", "disable Git credential prompts")
+  .option("--no-cache", "disable the persistent Git source cache")
+  .option("--no-refresh", "reuse cached Git branches without fetching updates");
 
 program.addHelpText(
   "before",
@@ -711,6 +772,7 @@ async function prepareSite(
   }
 
   const configDirectory = dirname(absoluteConfigPath);
+  const sourceCache = sourceCacheSettings(config);
   const sources: { root: string; include: string[]; exclude: string[] }[] = [];
   const pages: RspressPage[] = [];
   const assets: RspressAsset[] = [];
@@ -727,9 +789,14 @@ async function prepareSite(
           source.url,
           source.ref,
           resolve(configDirectory, config.cache_dir, "sources"),
-          refreshGitSources,
+          refreshGitSources && sourceCache.refresh,
           source.subdir,
           nonInteractive,
+          {
+            include: source.include,
+            exclude: source.exclude,
+            cache: sourceCache.cache,
+          },
         );
       } catch (error) {
         throw new Error(
@@ -1310,6 +1377,7 @@ program
         if (selectedSources.length === 0) {
           throw new Error(`No sources configured in ${absoluteConfigPath}.`);
         }
+        const sourceCache = sourceCacheSettings(config);
 
         const pages: Array<{
           sourceName: string;
@@ -1333,9 +1401,14 @@ program
               configuredSource.url,
               configuredSource.ref,
               resolve(configDirectory, config.cache_dir, "sources"),
-              true,
+              sourceCache.refresh,
               configuredSource.subdir,
               program.opts().nonInteractive === true || process.env.CI === "true",
+              {
+                include: configuredSource.include,
+                exclude: configuredSource.exclude,
+                cache: sourceCache.cache,
+              },
             );
           } else {
             sourceRoot = resolve(configDirectory, configuredSource.path ?? "");

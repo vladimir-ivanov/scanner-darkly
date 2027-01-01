@@ -22,7 +22,7 @@ Use Scanner Darkly when you want to:
 
 - **Scan documentation where it lives:** read a local directory or a remote
   GitHub, GitLab, Azure DevOps, or generic Git repository directly, with cached
-  checkouts and optional shallow/sparse fetching.
+  checkouts and selective shallow/sparse fetching.
 - **Combine repositories:** mount several `[[sources]]` into one documentation
   tree with deterministic navigation and ordering. Multi-source Rspress sites
   list each repository as a root-level group in the left sidebar while mounts
@@ -77,8 +77,11 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
 - **Local and Git sources:** scan Markdown from a local directory or clone
   GitHub, GitLab, Azure DevOps, and generic Git URLs with `[[sources]]` or
   repeatable `--source`. Supports `--ref`, `--subdir`, repeatable `--exclude`,
-  cached checkouts with collision-free URL/ref cache keys, shallow and sparse
-  checkouts, environment-token passthrough, and `--non-interactive` CI mode.
+  enabled-by-default per-repository caching with collision-free URL/ref cache
+  keys, shallow depth-1 selective sparse checkouts (Markdown includes, local
+  assets, and structural/contract files only), branch refresh with immutable
+  commit reuse, `--no-cache`/`--no-refresh` CLI overrides,
+  environment-token passthrough, and `--non-interactive` CI mode.
 - **Markdown resilience:** rewrites links to source files outside the scanned
   Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
   Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
@@ -108,12 +111,14 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   IntelliJ IDEA when available, and copy ready-to-run OpenCode or GitHub
   Copilot CLI commands.
 - **Deterministic architecture diagrams:** detects workspace manifests,
-  `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
-  `docker-compose.yml` files and generates workspace dependency graphs,
-  multi-repository ecosystem maps, entity-relationship diagrams, and service
-  topology maps. Diagrams are opt-in through `[diagrams]` in `darkly.toml`,
-  rendered as linked React SVG in Rspress, and available as Mermaid Markdown or
-  a viewer-neutral JSON graph IR.
+  `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL/DBML schemas,
+  `docker-compose.yml`, and API/event contract files (`.proto`, Avro `.avdl`/
+  `.avsc`/`.avpr`, GraphQL `.graphql`/`.gql`, AsyncAPI, OpenAPI/Swagger, and
+  Kafka topic contracts) and generates workspace dependency graphs,
+  multi-repository ecosystem maps, entity-relationship diagrams, contract
+  topology maps, and service topology maps. Diagrams are opt-in through
+  `[diagrams]` in `darkly.toml`, rendered as linked React SVG in Rspress, and
+  available as Mermaid Markdown or a viewer-neutral JSON graph IR.
 - **Change impact queries:** `darkly impact <package-or-service>` traverses reverse
   workspace package and Docker Compose dependencies, maps READMEs and tagged docs
   to affected nodes, and reports direct dependents, indirect dependents, and the
@@ -245,14 +250,17 @@ Diagrams are opt-in and reproducible through `darkly.toml`:
 
 ```toml
 [diagrams]
-enabled = ["workspace-deps", "repo-map", "prisma-erd", "service-topology"]
+enabled = ["workspace-deps", "repo-map", "prisma-erd", "contract-topology", "service-topology"]
 mount = "/architecture"
 ```
 
 The available generators are `workspace-deps` (internal package dependencies
 from `package.json` workspaces, `pnpm-workspace.yaml`, and `Cargo.toml`),
 `repo-map` (all configured `[[sources]]` and their mounts), `prisma-erd`
-(Prisma models and SQL `CREATE TABLE`/`REFERENCES` relationships), and
+(Prisma models, SQL `CREATE TABLE`/`REFERENCES` relationships, and DBML tables
+and refs), `contract-topology` (services, messages/types, channels/topics,
+servers, and endpoints from protobuf, Avro IDL/JSON schemas, GraphQL SDL,
+AsyncAPI/Kafka, Kafka topic metadata, and OpenAPI/Swagger contracts), and
 `service-topology` (Docker Compose services, `depends_on` edges, and ports).
 Generated pages include clickable links to package READMEs and source mounts.
 In Rspress they render as inline React SVG components; Markdown export/viewer
@@ -412,7 +420,15 @@ Use `serve` instead of `build` to browse the generated documentation locally.
 the repository. Git sources skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures; add `--validate-links` to
 enable those checks. Default source exclusions omit `test`/`tests`, `benches`,
-and changelog files. Git checkouts are cached under the configured `cache_dir`.
+and changelog files. Git checkouts are cached under the configured `cache_dir`
+by default. Set `cache_sources = false` (or pass `--no-cache`) to use an
+ephemeral checkout instead, and set `refresh_sources = false` (or pass
+`--no-refresh`) to reuse a cached branch checkout without network access.
+Branch and `HEAD` refs refresh to the latest remote commit on each scan; full
+commit SHAs reuse the cached checkout without refetching. Missing caches are
+always cloned on first use. Git checkouts use a shallow depth-1 clone with a
+sparse checkout limited to configured Markdown includes, local assets,
+structural/contract files, and their exclusions.
 Use repeatable `--exclude <directory-or-glob>` with `scan`, `build`, or `serve`
 to add exclusions for configured or Git sources. A directory name matches that
 directory anywhere in the source; a path with slashes is relative to `--subdir`.

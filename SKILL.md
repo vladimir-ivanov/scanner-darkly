@@ -50,7 +50,7 @@ To collect documentation context for reasoning or RAG, export deterministic `llm
 darkly export --llm --source https://github.com/<org>/<repo> --ref main --min-readme-words 20 --output ./tmp/docs-context
 ```
 
-Remote checkouts are cached under `cache_dir` (default `.darkly`). Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Repeat `--source <url>` to preview several repositories together for one command; persistent multi-repo sites should use one `[[sources]]` entry per repository in `darkly.toml`. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
+Remote checkouts are cached under `cache_dir` (default `.darkly`) and fetched with shallow depth-1 selective sparse checkouts for Markdown, assets, and structural/contract files. Caching is enabled by default (`cache_sources = true`); branch and `HEAD` refs refresh to the latest commit on each scan, while full commit SHAs reuse the cached checkout. Pass `--no-cache` for an ephemeral checkout or `--no-refresh` to reuse cached branches without network access. Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Repeat `--source <url>` to preview several repositories together for one command; persistent multi-repo sites should use one `[[sources]]` entry per repository in `darkly.toml`. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
 
 To see which packages, services, and documents are affected by changing a package or service, query the dependency graph:
 
@@ -65,7 +65,7 @@ Package READMEs link automatically; tag other docs with frontmatter `packages: [
 
 `darkly.toml` is optional for quick local builds and one-off `--source` commands. When it is absent, `build`, `serve`, `scan`, `export`, `impact`, and `clean` use defaults and scan the current directory as a local source named `local` mounted at `/`. Create a config when the site needs persistent multi-source mounts, custom title/navigation, exclusions, or diagrams.
 
-1. Inspect the repository layout for documentation roots (`docs/`, `packages/*`, `crates/*`, `src/`) and structural files (`package.json` workspaces, `Cargo.toml`, `schema.prisma`, `*.sql`, `docker-compose.yml`).
+1. Inspect the repository layout for documentation roots (`docs/`, `packages/*`, `crates/*`, `src/`) and structural/contract files (`package.json` workspaces, `Cargo.toml`, `schema.prisma`, `*.sql`, `*.dbml`, `docker-compose.yml`, `*.proto`, Avro `.avdl`/`.avsc`, GraphQL, AsyncAPI/Kafka, OpenAPI/Swagger).
 2. For a multi-repo site, run `darkly discover` with any existing catalog or an explicit workspace folder to generate reviewable `[[sources]]` candidates:
    ```sh
    darkly discover --catalog catalog-info.yaml --mount-prefix /services
@@ -79,6 +79,8 @@ A practical configuration template:
 
 ```toml
 cache_dir = ".darkly"
+cache_sources = true
+refresh_sources = true
 
 [site]
 title = "Project Docs"
@@ -121,7 +123,7 @@ collapse_chains = true
 order_by = "order-then-title"
 
 [diagrams]
-enabled = ["workspace-deps", "repo-map", "prisma-erd", "service-topology"]
+enabled = ["workspace-deps", "repo-map", "prisma-erd", "contract-topology", "service-topology"]
 mount = "/architecture"
 
 [audience]
@@ -136,7 +138,7 @@ Configuration rules that matter:
 - Configuration is optional: without `darkly.toml`, operational commands default to the current directory as source `local` mounted at `/`, and `--source` overrides still work. `darkly config check` still validates an existing file.
 - Every `[[sources]]` entry needs exactly one of `path` or `url`, plus a unique `name`; `mount` sets its URL prefix and nested sidebar grouping, and optional `label` sets its navigation display title.
 - Use `nav.transparent` to hide structural directory levels such as `src`, and `nav.collapse_chains = true` to fold single-child directories in navigation.
-- Only list diagram generators that match detected files: `workspace-deps` for package/Cargo workspaces, `repo-map` for multiple sources, `prisma-erd` for Prisma or SQL schemas, and `service-topology` for Docker Compose.
+- Only list diagram generators that match detected files: `workspace-deps` for package/Cargo workspaces, `repo-map` for multiple sources, `prisma-erd` for Prisma/SQL/DBML schemas, `contract-topology` for protobuf, Avro, GraphQL, AsyncAPI/Kafka, Kafka topic, and OpenAPI/Swagger contracts, and `service-topology` for Docker Compose.
 - Audience views use frontmatter `audience: consume|contribute|guideline`, then ordered `audience_defaults` globs, then `audience.fallback`. Missing or invalid metadata warns during `scan`/audit when `audience.required = true`. Rspress places the audience switcher in the top navigation and filters the sidebar with canonical URLs, hiding empty sections and showing "No pages in this view." when nothing matches; mdBook emits audience parts in `SUMMARY.md`.
 - Undefined components in `.mdx` pages produce `mdx/missing-component` warnings during `scan`/audit. Rspress renders a visible placeholder around the component's children instead of failing the page. Unresolved MDX imports are replaced with safe placeholders that render their children or label as text. Fenced `mermaid` diagrams in `.md` and `.mdx` pages render with Mermaid in Rspress. Any other MDX compilation or rendering failure falls back to rendering as plain Markdown during `build`.
 - In interactive terminals, `darkly init` and `darkly serve` can suggest diagram generators and save the choice to `darkly.toml`. In CI (`CI=true`) or with `--non-interactive`, no prompts are shown and the config is followed strictly.

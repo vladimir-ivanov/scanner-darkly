@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   detectArtifacts,
+  generateContractTopologyGraph,
   generateEntityRelationshipGraph,
   generateRepositoryGraph,
   generateServiceTopologyGraph,
@@ -302,5 +303,199 @@ ALTER TABLE ONLY public.invoice
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }
+  });
+
+  it("detects contract schemas and metadata files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-contract-artifacts-"));
+    try {
+      await mkdir(join(root, "contracts"), { recursive: true });
+      await writeFile(join(root, "contracts", "orders.proto"), 'syntax = "proto3";\n');
+      await writeFile(join(root, "contracts", "events.avdl"), "protocol Events {}\n");
+      await writeFile(join(root, "contracts", "event.avsc"), '{"type":"record","name":"Event"}\n');
+      await writeFile(join(root, "contracts", "orders.graphql"), "type Query { order: String }\n");
+      await writeFile(join(root, "contracts", "asyncapi.yaml"), "asyncapi: 2.6.0\n");
+      await writeFile(join(root, "contracts", "openapi.yaml"), "openapi: 3.1.0\n");
+      await writeFile(
+        join(root, "contracts", "kafka-topics.yaml"),
+        "topics:\n  - orders.created\n",
+      );
+      await writeFile(join(root, "schema.dbml"), "Table users { id int }\n");
+
+      const artifacts = await detectArtifacts(root);
+      expect(artifacts.map(({ kind, relPath }) => [kind, relPath])).toEqual([
+        ["asyncapi-contract", "contracts/asyncapi.yaml"],
+        ["avro-schema", "contracts/event.avsc"],
+        ["avro-idl", "contracts/events.avdl"],
+        ["kafka-contract", "contracts/kafka-topics.yaml"],
+        ["openapi-contract", "contracts/openapi.yaml"],
+        ["graphql-schema", "contracts/orders.graphql"],
+        ["protobuf-schema", "contracts/orders.proto"],
+        ["dbml-schema", "schema.dbml"],
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("generates contract topology graphs for API and event contracts", () => {
+    const graph = generateContractTopologyGraph([
+      {
+        kind: "protobuf-schema",
+        relPath: "contracts/orders.proto",
+        content: `syntax = "proto3";
+package orders;
+message OrderRequest { string id = 1; }
+message OrderReply { OrderRequest order = 1; }
+service Orders {
+  rpc GetOrder (OrderRequest) returns (OrderReply);
+}`,
+      },
+      {
+        kind: "avro-idl",
+        relPath: "contracts/events.avdl",
+        content: `protocol Messages {
+  record Event { string id; }
+  record Envelope { Event event; array<Event> history; }
+  Envelope wrap(Event input);
+}`,
+      },
+      {
+        kind: "avro-schema",
+        relPath: "contracts/user.avsc",
+        content: JSON.stringify([
+          {
+            type: "record",
+            name: "User",
+            fields: [{ name: "friend", type: "Friend" }],
+          },
+          { type: "record", name: "Friend", fields: [{ name: "id", type: "string" }] },
+        ]),
+      },
+      {
+        kind: "graphql-schema",
+        relPath: "contracts/orders.graphql",
+        content: `type Order { id: ID! customer: Customer }
+type Customer { id: ID! orders: [Order!]! }
+type Query { order(id: ID!): Order }`,
+      },
+      {
+        kind: "asyncapi-contract",
+        relPath: "contracts/asyncapi.yaml",
+        content: `asyncapi: 2.6.0
+info:
+  title: Orders Events
+  version: 1.0.0
+servers:
+  production:
+    protocol: kafka
+    host: kafka.example.com
+channels:
+  orders/created:
+    publish:
+      operationId: publishOrderCreated
+      message:
+        $ref: '#/components/messages/OrderCreated'
+components:
+  messages:
+    OrderCreated:
+      name: OrderCreated
+`,
+      },
+      {
+        kind: "openapi-contract",
+        relPath: "contracts/openapi.yaml",
+        content: `openapi: 3.1.0
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+`,
+      },
+      {
+        kind: "kafka-contract",
+        relPath: "contracts/kafka-topics.yaml",
+        content: `name: Orders Service
+brokers:
+  - kafka://broker:9092
+topics:
+  - orders.created
+  - name: orders.cancelled
+`,
+      },
+    ]);
+
+    const labels = graph.nodes.map(({ label }) => label);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        "Orders",
+        "OrderRequest",
+        "OrderReply",
+        "Messages",
+        "Event",
+        "Envelope",
+        "User",
+        "Friend",
+        "Order",
+        "Customer",
+        "Query",
+        "orders/created",
+        "OrderCreated",
+        "production (kafka://kafka.example.com)",
+        "Orders API",
+        "GET /orders",
+        "Orders Service",
+        "orders.created",
+        "orders.cancelled",
+        "kafka://broker:9092",
+      ]),
+    );
+    const nodeId = (label: string) => graph.nodes.find((node) => node.label === label)?.id;
+    const hasEdge = (from: string, to: string, label?: string) =>
+      graph.edges.some(
+        (edge) =>
+          edge.from === nodeId(from) &&
+          edge.to === nodeId(to) &&
+          (label === undefined || edge.label === label),
+      );
+    expect(hasEdge("Orders", "OrderRequest", "GetOrder request")).toBe(true);
+    expect(hasEdge("Orders", "OrderReply", "GetOrder response")).toBe(true);
+    expect(hasEdge("OrderReply", "OrderRequest", "order")).toBe(true);
+    expect(hasEdge("Envelope", "Event", "event")).toBe(true);
+    expect(hasEdge("Messages", "Envelope", "wrap")).toBe(true);
+    expect(hasEdge("User", "Friend", "friend")).toBe(true);
+    expect(hasEdge("Order", "Customer", "customer")).toBe(true);
+    expect(hasEdge("Query", "Order", "order")).toBe(true);
+    expect(hasEdge("Orders Events", "orders/created", "publish")).toBe(true);
+    expect(hasEdge("orders/created", "OrderCreated", "publishOrderCreated")).toBe(true);
+    expect(hasEdge("Orders Events", "production (kafka://kafka.example.com)", "kafka")).toBe(true);
+    expect(hasEdge("Orders API", "GET /orders", "listOrders")).toBe(true);
+    expect(hasEdge("Orders Service", "orders.created", "topic")).toBe(true);
+    expect(hasEdge("Orders Service", "kafka://broker:9092", "broker")).toBe(true);
+    expect(renderDiagramMarkdown("Contracts", graph)).toContain("```mermaid");
+  });
+
+  it("generates entity relationships from DBML schemas", () => {
+    const graph = generateEntityRelationshipGraph([
+      {
+        kind: "dbml-schema",
+        relPath: "schema.dbml",
+        content: `Table users {
+  id int [pk]
+}
+
+Table orders {
+  id int [pk]
+  user_id int [ref: > users.id]
+}
+
+Ref: orders.id > users.id
+`,
+      },
+    ]);
+    expect(graph.nodes.map(({ label }) => label).sort()).toEqual(["orders", "users"]);
+    expect(graph.edges).toEqual([{ from: "n_table_orders", to: "n_table_users" }]);
   });
 });

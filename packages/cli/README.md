@@ -8,7 +8,11 @@ audience: consume
 The CLI scans local or Git Markdown sources and stages a Rspress project. `build`
 generates a static site with HTML pages and assets; `serve` starts the live
 development server and watches Markdown sources for changes. Git checkouts are
-cached beneath `cache_dir/sources/`.
+cached beneath `cache_dir/sources/` by default with shallow depth-1 clones and
+selective sparse checkouts limited to Markdown includes, local assets, and
+structural/contract files. Use the global `--no-cache` option for an ephemeral
+checkout and `--no-refresh` to reuse cached branch checkouts without fetching
+updates.
 
 `darkly.toml` is optional for local and one-off use. If the configuration file
 does not exist, `build`, `serve`, `scan`, `export`, `impact`, and `clean` use
@@ -53,6 +57,14 @@ Remote-source builds label the landing page with the scanned repository and
 identify it as generated content. Local sources and Scanner Darkly documentation
 keep the branded landing page.
 
+Git sources refresh branch and `HEAD` refs to the latest remote commit on each
+scan by default; full commit SHAs reuse the cached checkout without refetching.
+Caching and refresh behavior are also configurable with `cache_sources` and
+`refresh_sources` (both `true` by default). Missing caches are always cloned on
+first use. Git checkouts use sparse checkout patterns covering the configured
+Markdown includes, local assets, structural/contract files, and configured
+exclusions.
+
 Git source scans skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures. Pass `--validate-links` to
 `build` or `serve` to enable those checks. Default source exclusions omit
@@ -61,7 +73,9 @@ render as visible placeholders with their children preserved, and are reported
 as `mdx/missing-component` warnings in `scan` and the generated Audit page.
 Unresolved MDX imports are replaced with safe placeholders that render their
 children or label as text. Fenced `mermaid` diagrams in `.md` and `.mdx` pages
-render with Mermaid in Rspress.
+render with Mermaid in Rspress. Configured diagram generators include
+`prisma-erd` for Prisma/SQL/DBML schemas and `contract-topology` for protobuf,
+Avro, GraphQL, AsyncAPI/Kafka, Kafka topic, and OpenAPI/Swagger contracts.
 Rspress pages also include a metadata dropdown that links to the source path or
 full remote URL at the resolved Git commit and offers assistant and editor
 actions (Claude, ChatGPT, GitHub Copilot, OpenCode, VS Code, IntelliJ IDEA) and
