@@ -102,7 +102,9 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   when scanned from Git, resolved Git commit hash, and audience. Remote links
   pin to the resolved commit (falling back to the configured ref), while local
   pages link to the local file and add editor actions. Actions open the page in
-  Claude, ChatGPT, GitHub Copilot, VS Code, or IntelliJ IDEA when available.
+  Claude, ChatGPT, GitHub Copilot, OpenCode (local deep link), VS Code, or
+  IntelliJ IDEA when available, and copy ready-to-run OpenCode or GitHub
+  Copilot CLI commands.
 - **Deterministic architecture diagrams:** detects workspace manifests,
   `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
   `docker-compose.yml` files and generates workspace dependency graphs,

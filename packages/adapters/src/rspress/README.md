@@ -13,7 +13,10 @@ The generated theme also renders a per-page metadata dropdown for every scanned
 Markdown document, using the page's source name, repository-relative path,
 resolved Git commit, audience, and outbound assistant/editor actions. Remote
 Git links use provider-specific blob URLs pinned to the resolved commit; local
-pages expose `file://`, VS Code, and IntelliJ IDEA links.
+pages expose `file://`, VS Code, and IntelliJ IDEA links, while local pages also
+add an `opencode://new-session` deep link. Every page includes copyable OpenCode
+and GitHub Copilot CLI commands whose local working directory is the scanned
+repository root.
 
 ## Contributing
 

@@ -426,8 +426,11 @@ body {
   border-radius: 999px;
   background: var(--rp-c-bg-alt);
   color: var(--rp-c-text-1);
+  cursor: pointer;
+  font-family: inherit;
   font-size: 0.7rem;
   font-weight: 600;
+  line-height: inherit;
   text-decoration: none;
   transition:
     border-color 0.15s ease,

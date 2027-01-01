@@ -36,6 +36,7 @@ export interface RspressPage extends ScannedDocument {
   sourcePath?: string;
   sourceCommit?: string;
   localPath?: string;
+  localRoot?: string;
   audience?: AudienceId;
   audienceDefaults?: readonly AudienceDefault[];
   generated?: boolean;
@@ -268,8 +269,42 @@ function pageSourcePath(page: RspressPage): string {
 export interface RspressPageAction {
   id: string;
   label: string;
-  href: string;
+  href?: string;
   external?: boolean;
+  copy?: string;
+}
+
+function isOpenCodeDirectory(directory: string): boolean {
+  if (
+    [...directory].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code < 0x20 || code === 0x7f;
+    })
+  ) {
+    return false;
+  }
+  if (/^[\\/]{2}/.test(directory)) return false;
+  if (!/^(?:\/|[a-z]:[\\/])/i.test(directory)) return false;
+  const segments = directory.split(/[\\/]/);
+  if (segments.some((segment) => segment === "." || segment === "..")) return false;
+  if (directory.startsWith("/") && segments[1]?.toLowerCase() === "net") return false;
+  return true;
+}
+
+function openCodeNewSessionUrl(directory: string, prompt: string): string {
+  return `opencode://new-session?directory=${encodeURIComponent(directory)}&prompt=${encodeURIComponent(prompt)}`;
+}
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function cliCommand(tool: "copilot" | "opencode", prompt: string, directory?: string): string {
+  const invocation =
+    tool === "copilot"
+      ? `copilot -i ${shellSingleQuote(prompt)}`
+      : `opencode --prompt ${shellSingleQuote(prompt)}`;
+  return directory ? `cd ${shellSingleQuote(directory)} && ${invocation}` : invocation;
 }
 
 export interface RspressPageMetadata {
@@ -325,6 +360,14 @@ function buildPageMetadata(site: RspressSite): Record<string, RspressPageMetadat
       actions: [],
     };
     const prompt = assistantPrompt(page, metadata);
+    const localDirectory = page.localRoot ?? (page.localPath ? dirname(page.localPath) : undefined);
+    const openCodeDirectory =
+      localDirectory && isOpenCodeDirectory(localDirectory) ? localDirectory : undefined;
+    const cliPrompt =
+      !remoteUrl && openCodeDirectory ? `${prompt}\nFile: @${metadata.path}` : prompt;
+    const openCodeUrl = openCodeDirectory
+      ? openCodeNewSessionUrl(openCodeDirectory, cliPrompt)
+      : undefined;
     const vscodeUrl =
       (page.localPath ? localVscodeUrl(page.localPath) : undefined) ??
       remoteVscodeUrl(page, sourcePath);
@@ -347,6 +390,26 @@ function buildPageMetadata(site: RspressSite): Record<string, RspressPageMetadat
         label: "Open in GitHub Copilot",
         href: `https://github.com/copilot?prompt=${encodeURIComponent(prompt)}`,
         external: true,
+      },
+      ...(openCodeUrl
+        ? [
+            {
+              id: "opencode",
+              label: "Open in OpenCode",
+              href: openCodeUrl,
+              external: false,
+            },
+          ]
+        : []),
+      {
+        id: "copilot-cli",
+        label: "Copy Copilot CLI command",
+        copy: cliCommand("copilot", cliPrompt, openCodeDirectory),
+      },
+      {
+        id: "opencode-cli",
+        label: "Copy OpenCode CLI command",
+        copy: cliCommand("opencode", cliPrompt, openCodeDirectory),
       },
       ...(vscodeUrl
         ? [
@@ -983,7 +1046,8 @@ export default function DarklyAudience({ tabs = [], routes = {}, base = "/" }) {
 }
 
 function generatedPageMetaComponent(): string {
-  return `import { useLocation } from "@rspress/core/runtime";
+  return `import { useState } from "react";
+import { useLocation } from "@rspress/core/runtime";
 
 function normalizeRoute(pathname, base) {
   let route = pathname || "/";
@@ -999,8 +1063,22 @@ function normalizeRoute(pathname, base) {
 export default function DarklyPageMeta({ pages = {}, base = "/" }) {
   const location = useLocation();
   const route = normalizeRoute(location?.pathname ?? "/", base);
+  const [copied, setCopied] = useState("");
   const meta = pages[route];
   if (!meta) return null;
+
+  const copyAction = async (action) => {
+    if (!action.copy || typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(action.copy);
+      setCopied(action.id);
+      window.setTimeout(
+        () => setCopied((current) => (current === action.id ? "" : current)),
+        1600,
+      );
+    } catch {}
+  };
+
   return (
     <div className="darkly-page-meta">
       <details className="darkly-page-meta__details">
@@ -1068,17 +1146,29 @@ export default function DarklyPageMeta({ pages = {}, base = "/" }) {
           </dl>
           {meta.actions && meta.actions.length > 0 ? (
             <div className="darkly-page-meta__actions" role="group" aria-label="Document actions">
-              {meta.actions.map((action) => (
-                <a
-                  key={action.id}
-                  className="darkly-page-meta__action"
-                  href={action.href}
-                  target={action.external ? "_blank" : undefined}
-                  rel={action.external ? "noreferrer" : undefined}
-                >
-                  {action.label}
-                </a>
-              ))}
+              {meta.actions.map((action) =>
+                action.copy ? (
+                  <button
+                    key={action.id}
+                    type="button"
+                    className="darkly-page-meta__action"
+                    title={action.copy}
+                    onClick={() => void copyAction(action)}
+                  >
+                    {copied === action.id ? "Copied!" : action.label}
+                  </button>
+                ) : (
+                  <a
+                    key={action.id}
+                    className="darkly-page-meta__action"
+                    href={action.href}
+                    target={action.external ? "_blank" : undefined}
+                    rel={action.external ? "noreferrer" : undefined}
+                  >
+                    {action.label}
+                  </a>
+                )
+              )}
             </div>
           ) : null}
         </div>

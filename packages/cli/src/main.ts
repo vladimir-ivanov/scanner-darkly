@@ -767,11 +767,13 @@ async function prepareSite(
     const sourceGit = await resolveGitMetadata(sourceRoot);
     const normalizedSubdir = source.subdir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "") || ".";
     const canonicalGitRoot = sourceGit.root ? await realpath(sourceGit.root) : undefined;
+    const localRoot = source.url ? undefined : (canonicalGitRoot ?? (await realpath(sourceRoot)));
     const sourcePages = await Promise.all(
       documents.map(async (document) => {
         const absolutePath = resolve(root, document.relPath);
+        const resolvedPath = await realpath(absolutePath);
         const gitRelativePath = canonicalGitRoot
-          ? relative(canonicalGitRoot, await realpath(absolutePath))
+          ? relative(canonicalGitRoot, resolvedPath)
           : undefined;
         const sourcePath =
           gitRelativePath &&
@@ -796,7 +798,7 @@ async function prepareSite(
           sourceSubdir: source.subdir,
           sourcePath,
           ...(sourceGit.commit ? { sourceCommit: sourceGit.commit } : {}),
-          ...(!source.url ? { localPath: absolutePath } : {}),
+          ...(!source.url ? { localPath: resolvedPath, ...(localRoot ? { localRoot } : {}) } : {}),
         };
       }),
     );

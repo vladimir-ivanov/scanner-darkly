@@ -1,5 +1,5 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +51,7 @@ describe("per-page metadata and actions", () => {
             sourcePath: "docs/guide.md",
             sourceCommit: commit,
             localPath: "/workspace/repo/docs/guide.md",
+            localRoot: "/workspace/repo",
             audience: "consume",
           },
         ],
@@ -72,6 +73,19 @@ describe("per-page metadata and actions", () => {
       expect(theme).toContain('"id":"chatgpt"');
       expect(theme).toContain('"id":"copilot"');
       expect(theme).toContain("https://github.com/copilot?prompt=");
+      expect(theme).toContain('"id":"opencode"');
+      expect(theme).toContain('"label":"Open in OpenCode"');
+      expect(theme).toContain(
+        '"href":"opencode://new-session?directory=%2Fworkspace%2Frepo&prompt=',
+      );
+      expect(theme).toContain('"id":"copilot-cli"');
+      expect(theme).toContain('"label":"Copy Copilot CLI command"');
+      expect(theme).toContain(`"copy":"cd '/workspace/repo' && copilot -i '`);
+      expect(theme).toContain("File: @docs/guide.md");
+      expect(theme).toContain("File%3A%20%40docs%2Fguide.md");
+      expect(theme).toContain('"id":"opencode-cli"');
+      expect(theme).toContain('"label":"Copy OpenCode CLI command"');
+      expect(theme).toContain(`"copy":"cd '/workspace/repo' && opencode --prompt '`);
       expect(theme).toContain('"id":"vscode"');
       expect(theme).toContain('"href":"vscode://file/workspace/repo/docs/guide.md"');
       expect(theme).toContain('"id":"intellij"');
@@ -133,6 +147,12 @@ describe("per-page metadata and actions", () => {
         `https://vscode.dev/github/acme/handbook/blob/${commit}/docs/guide.md`,
       );
       expect(theme).toContain(`Commit%3A%20${commit}`);
+      expect(theme).not.toContain('"id":"opencode"');
+      expect(theme).toContain('"id":"copilot-cli"');
+      expect(theme).toContain(`"copy":"copilot -i 'Help me review this documentation page: Guide`);
+      expect(theme).toContain('"id":"opencode-cli"');
+      expect(theme).toContain(`"copy":"opencode --prompt 'Help me review`);
+      expect(theme).not.toContain("cd '");
       expect(theme).not.toContain('"id":"intellij"');
       expect(theme).not.toContain('"/diagram/"');
     } finally {
@@ -162,6 +182,38 @@ describe("per-page metadata and actions", () => {
       expect(theme).toContain(`"href":"${new URL(`file://${join(realRoot, "guide.md")}`).href}"`);
       expect(theme).toContain(`vscode://file${realRoot}/guide.md`);
       expect(theme).toContain(`idea://open?file=${encodeURIComponent(join(realRoot, "guide.md"))}`);
+      const openCodeQuery = new URLSearchParams({ directory: realRoot }).toString();
+      expect(theme).toContain(`"href":"opencode://new-session?${openCodeQuery}&prompt=`);
+      expect(theme).toContain(`"copy":"cd '${realRoot}' && copilot -i '`);
+      expect(theme).toContain(`"copy":"cd '${realRoot}' && opencode --prompt '`);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("anchors non-Git subdir sources at the source root for local actions", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-page-meta-subdir-"));
+    try {
+      await mkdir(join(root, "docs"));
+      await writeFile(join(root, "docs", "guide.md"), "# Guide\n\nGuide content.\n");
+      await writeFile(
+        join(root, "darkly.toml"),
+        '[[sources]]\nname = "project"\npath = "."\nsubdir = "docs"\n',
+      );
+
+      await runCli(["build", "--no-open"], root);
+      const realRoot = await realpath(root);
+      const theme = await readFile(join(root, ".darkly/site/rspress/theme/index.tsx"), "utf8");
+      expect(theme).toContain('"path":"docs/guide.md"');
+      expect(theme).toContain(
+        `"href":"${new URL(`file://${join(realRoot, "docs", "guide.md")}`).href}"`,
+      );
+      expect(theme).toContain(
+        `"href":"opencode://new-session?directory=${encodeURIComponent(realRoot)}&prompt=`,
+      );
+      expect(theme).toContain(`"copy":"cd '${realRoot}' && copilot -i '`);
+      expect(theme).toContain("File: @docs/guide.md");
+      expect(theme).not.toContain(`cd '${join(realRoot, "docs")}'`);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
