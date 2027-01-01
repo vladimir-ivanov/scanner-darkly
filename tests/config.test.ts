@@ -111,10 +111,11 @@ audience_defaults = [
 
   it("accepts Git source cache and refresh flags", () => {
     const config = parseConfig(
-      "cache_sources = false\nrefresh_sources = false\n",
+      'source_cache_dir = "~/.cache/scanner-darkly/sources"\ncache_sources = false\nrefresh_sources = false\n',
       "/repo/darkly.toml",
     );
 
+    expect(config.source_cache_dir).toBe("~/.cache/scanner-darkly/sources");
     expect(config.cache_sources).toBe(false);
     expect(config.refresh_sources).toBe(false);
   });

@@ -8,11 +8,15 @@ audience: consume
 The CLI scans local or Git Markdown sources and stages a Rspress project. `build`
 generates a static site with HTML pages and assets; `serve` starts the live
 development server and watches Markdown sources for changes. Git checkouts are
-cached beneath `cache_dir/sources/` by default with shallow depth-1 clones and
-selective sparse checkouts limited to Markdown includes, local assets, and
-structural/contract files. Use the global `--no-cache` option for an ephemeral
-checkout and `--no-refresh` to reuse cached branch checkouts without fetching
-updates.
+cached in the per-user platform cache (for example
+`~/.cache/scanner-darkly/sources` on Linux or
+`~/Library/Caches/scanner-darkly/sources` on macOS) by default with shallow
+depth-1 clones and selective sparse checkouts limited to Markdown includes,
+local assets, and structural/contract files. Override the cache with
+`source_cache_dir` in `darkly.toml` or `DARKLY_SOURCE_CACHE_DIR`, and remove it
+with `darkly clean --sources`. Use the global `--no-cache` option for an
+ephemeral checkout and `--no-refresh` to reuse cached branch checkouts without
+fetching updates.
 
 `darkly.toml` is optional for local and one-off use. If the configuration file
 does not exist, `build`, `serve`, `scan`, `export`, `impact`, and `clean` use
@@ -63,7 +67,8 @@ Caching and refresh behavior are also configurable with `cache_sources` and
 `refresh_sources` (both `true` by default). Missing caches are always cloned on
 first use. Git checkouts use sparse checkout patterns covering the configured
 Markdown includes, local assets, structural/contract files, and configured
-exclusions.
+exclusions. Concurrent processes coordinate through a per-entry lock, and
+`cache_dir` remains the project-local location for staged sites.
 
 Git source scans skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures. Pass `--validate-links` to

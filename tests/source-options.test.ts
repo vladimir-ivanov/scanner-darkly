@@ -10,10 +10,10 @@ const execFile = promisify(execFileCallback);
 const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
 const tsxLoader = fileURLToPath(new URL("../node_modules/tsx/dist/loader.mjs", import.meta.url));
 
-function runCli(args: string[], cwd: string) {
+function runCli(args: string[], cwd: string, extraEnv: NodeJS.ProcessEnv = {}) {
   return execFile(process.execPath, ["--import", tsxLoader, cliPath, ...args], {
     cwd,
-    env: { ...process.env, CI: "true", NO_COLOR: "1" },
+    env: { ...process.env, CI: "true", NO_COLOR: "1", ...extraEnv },
   });
 }
 
@@ -62,6 +62,7 @@ describe("repeatable --source", () => {
           join(root, "out"),
         ],
         root,
+        { DARKLY_SOURCE_CACHE_DIR: join(root, "source-cache") },
       );
 
       const index = await readFile(join(root, "out", "llms.txt"), "utf8");

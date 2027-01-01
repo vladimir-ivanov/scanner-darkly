@@ -1,7 +1,7 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -10,10 +10,12 @@ import {
   createSparseCheckoutPatterns,
   normalizeGitUrl,
   resolveGitSource,
+  resolveSourceCacheDir,
 } from "../packages/cli/src/git-source.js";
 
 const execFile = promisify(execFileCallback);
 const cliPath = fileURLToPath(new URL("../packages/cli/src/main.ts", import.meta.url));
+const tsxLoader = fileURLToPath(new URL("../node_modules/tsx/dist/loader.mjs", import.meta.url));
 
 async function commitAll(repo: string, message: string): Promise<void> {
   await execFile("git", ["-C", repo, "add", "."]);
@@ -145,7 +147,10 @@ describe("Git source checkout", () => {
       const commit = (
         await execFile("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" })
       ).stdout.trim();
-      await writeFile(configPath, 'cache_dir = "cache"\n\n[site]\ntitle = "Git source test"\n');
+      await writeFile(
+        configPath,
+        'cache_dir = "cache"\nsource_cache_dir = "source-cache"\n\n[site]\ntitle = "Git source test"\n',
+      );
 
       const buildResult = await execFile(
         process.execPath,
@@ -369,6 +374,97 @@ describe("Git source checkout", () => {
       await expect(stat(transient)).rejects.toThrow();
     } finally {
       cleanupTemporaryGitSources();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves per-user and configured source cache directories", () => {
+    const home = "/home/tester";
+    expect(resolveSourceCacheDir("/repo", undefined, { platform: "darwin", home, env: {} })).toBe(
+      join(home, "Library", "Caches", "scanner-darkly", "sources"),
+    );
+    expect(resolveSourceCacheDir("/repo", undefined, { platform: "linux", home, env: {} })).toBe(
+      join(home, ".cache", "scanner-darkly", "sources"),
+    );
+    expect(
+      resolveSourceCacheDir("/repo", undefined, {
+        platform: "linux",
+        home,
+        env: { XDG_CACHE_HOME: "/xdg-cache" },
+      }),
+    ).toBe(join("/xdg-cache", "scanner-darkly", "sources"));
+    expect(
+      resolveSourceCacheDir("/repo", undefined, {
+        platform: "win32",
+        home,
+        env: { LOCALAPPDATA: "/local-app-data" },
+      }),
+    ).toBe(join("/local-app-data", "scanner-darkly", "Cache", "sources"));
+    expect(
+      resolveSourceCacheDir("/repo", "cache/sources", { platform: "linux", home, env: {} }),
+    ).toBe(resolve("/repo", "cache/sources"));
+    expect(
+      resolveSourceCacheDir("/repo", "~/git-cache", { platform: "linux", home, env: {} }),
+    ).toBe(join(home, "git-cache"));
+    expect(
+      resolveSourceCacheDir("/repo", "ignored", {
+        platform: "linux",
+        home,
+        env: { DARKLY_SOURCE_CACHE_DIR: "~/env-cache" },
+      }),
+    ).toBe(join(home, "env-cache"));
+  });
+
+  it("cleans project and cached Git source directories separately", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-clean-"));
+    try {
+      const configPath = join(root, "darkly.toml");
+      await writeFile(
+        configPath,
+        'cache_dir = "project-cache"\nsource_cache_dir = "source-cache"\n\n[[sources]]\nname = "local"\npath = "."\n',
+      );
+      await mkdir(join(root, "project-cache"), { recursive: true });
+      await writeFile(join(root, "project-cache", "staged.md"), "staged");
+      await mkdir(join(root, "source-cache"), { recursive: true });
+      await writeFile(join(root, "source-cache", "cached.md"), "cached");
+
+      await execFile(
+        process.execPath,
+        ["--import", tsxLoader, cliPath, "clean", "--sources", "--config", configPath],
+        { cwd: root, timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
+      );
+      await expect(stat(join(root, "source-cache"))).rejects.toThrow();
+      await expect(stat(join(root, "project-cache"))).resolves.toBeDefined();
+
+      await execFile(
+        process.execPath,
+        ["--import", tsxLoader, cliPath, "clean", "--config", configPath],
+        { cwd: root, timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
+      );
+      await expect(stat(join(root, "project-cache"))).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("coordinates concurrent updates to the same cached checkout", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-git-concurrent-"));
+    const repo = join(root, "repository");
+    const cache = join(root, "cache");
+    try {
+      await execFile("git", ["init", "--initial-branch=main", repo]);
+      await writeFile(join(repo, "README.md"), "# Concurrent\n");
+      await commitAll(repo, "concurrent revision");
+      const sourceUrl = pathToFileURL(repo).href;
+
+      const [first, second] = await Promise.all([
+        resolveGitSource(sourceUrl, "main", cache),
+        resolveGitSource(sourceUrl, "main", cache),
+      ]);
+      expect(first).toBe(second);
+      expect(await readFile(join(first, "README.md"), "utf8")).toContain("# Concurrent");
+      expect((await readdir(cache)).filter((name) => name.endsWith(".lock"))).toEqual([]);
+    } finally {
       await rm(root, { recursive: true, force: true });
     }
   });

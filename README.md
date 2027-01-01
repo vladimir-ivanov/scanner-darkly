@@ -77,11 +77,11 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
 - **Local and Git sources:** scan Markdown from a local directory or clone
   GitHub, GitLab, Azure DevOps, and generic Git URLs with `[[sources]]` or
   repeatable `--source`. Supports `--ref`, `--subdir`, repeatable `--exclude`,
-  enabled-by-default per-repository caching with collision-free URL/ref cache
-  keys, shallow depth-1 selective sparse checkouts (Markdown includes, local
-  assets, and structural/contract files only), branch refresh with immutable
-  commit reuse, `--no-cache`/`--no-refresh` CLI overrides,
-  environment-token passthrough, and `--non-interactive` CI mode.
+  enabled-by-default per-repository caching in the platform user cache with
+  collision-free URL/ref cache keys, shallow depth-1 selective sparse checkouts
+  (Markdown includes, local assets, and structural/contract files only), branch
+  refresh with immutable commit reuse, `--no-cache`/`--no-refresh` CLI
+  overrides, environment-token passthrough, and `--non-interactive` CI mode.
 - **Markdown resilience:** rewrites links to source files outside the scanned
   Markdown tree to provider-specific blob URLs, converts GitHub/ADO callouts to
   Rspress containers, strips Azure DevOps `[[_TOC_]]` markers, sanitizes
@@ -428,7 +428,14 @@ Branch and `HEAD` refs refresh to the latest remote commit on each scan; full
 commit SHAs reuse the cached checkout without refetching. Missing caches are
 always cloned on first use. Git checkouts use a shallow depth-1 clone with a
 sparse checkout limited to configured Markdown includes, local assets,
-structural/contract files, and their exclusions.
+structural/contract files, and their exclusions. Source caches are stored per
+user outside the project: `~/Library/Caches/scanner-darkly/sources` on macOS,
+`${XDG_CACHE_HOME:-~/.cache}/scanner-darkly/sources` on Linux, and
+`%LOCALAPPDATA%\scanner-darkly\Cache\sources` on Windows. Override the
+location with `source_cache_dir` in `darkly.toml` (relative paths resolve from
+the config file) or `DARKLY_SOURCE_CACHE_DIR`, and remove it with
+`darkly clean --sources`. Project build output continues to use `cache_dir`
+(default `.darkly`).
 Use repeatable `--exclude <directory-or-glob>` with `scan`, `build`, or `serve`
 to add exclusions for configured or Git sources. A directory name matches that
 directory anywhere in the source; a path with slashes is relative to `--subdir`.

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { execFile as execFileCallback } from "node:child_process";
 import { rmSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { artifactPatterns, documentationAssetExtensions } from "@darkly/core";
 
@@ -63,6 +63,80 @@ function cacheSlug(url: string): string {
     .replace(/^-+|-+$/g, "")
     .toLowerCase();
   return name || "repository";
+}
+
+export interface SourceCacheDirOptions {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  home?: string;
+}
+
+function expandHomePath(value: string, home: string): string {
+  if (value === "~") return home;
+  if (value.startsWith("~/") || value.startsWith("~\\")) return join(home, value.slice(2));
+  return value;
+}
+
+export function resolveSourceCacheDir(
+  configDirectory: string,
+  configuredDir?: string,
+  options: SourceCacheDirOptions = {},
+): string {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const home = options.home ?? homedir();
+  const override = env.DARKLY_SOURCE_CACHE_DIR?.trim() || configuredDir?.trim();
+  if (override) {
+    const expanded = expandHomePath(override, home);
+    return isAbsolute(expanded) ? resolve(expanded) : resolve(configDirectory, expanded);
+  }
+  if (!home) return join(tmpdir(), "scanner-darkly", "sources");
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim();
+    return join(
+      localAppData || join(home, "AppData", "Local"),
+      "scanner-darkly",
+      "Cache",
+      "sources",
+    );
+  }
+  if (platform === "darwin") {
+    return join(home, "Library", "Caches", "scanner-darkly", "sources");
+  }
+  const xdgCacheHome = env.XDG_CACHE_HOME?.trim();
+  return join(xdgCacheHome || join(home, ".cache"), "scanner-darkly", "sources");
+}
+
+async function acquireCacheLock(lockDir: string): Promise<() => Promise<void>> {
+  const timeoutMs = 120_000;
+  const staleMs = 30 * 60_000;
+  const started = Date.now();
+  for (;;) {
+    try {
+      await mkdir(lockDir, { mode: 0o700 });
+      return async () => {
+        await rm(lockDir, { recursive: true, force: true });
+      };
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      try {
+        const info = await lstat(lockDir);
+        if (Date.now() - info.mtimeMs > staleMs) {
+          await rm(lockDir, { recursive: true, force: true });
+          continue;
+        }
+      } catch (statError) {
+        if (statError instanceof Error && "code" in statError && statError.code === "ENOENT") {
+          continue;
+        }
+        throw statError;
+      }
+      if (Date.now() - started > timeoutMs) {
+        throw new Error(`Timed out waiting for another process to update Git cache: ${lockDir}`);
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+    }
+  }
 }
 
 async function runGit(args: string[], cwd?: string, nonInteractive = true): Promise<string> {
@@ -234,72 +308,84 @@ export async function resolveGitSource(
     registerTemporaryCheckout(temporaryRoot);
     checkoutDir = join(temporaryRoot, "repository");
   }
-  const rawSha = /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(ref);
-  let exists = false;
-  let needsFetch = refresh;
+  let releaseLock: (() => Promise<void>) | undefined;
+  if (useCache) {
+    await mkdir(sourcesCacheDir, { recursive: true, mode: 0o700 });
+    releaseLock = await acquireCacheLock(`${checkoutDir}.lock`);
+  }
   try {
-    exists = (await lstat(checkoutDir)).isDirectory();
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-  }
-
-  if (exists) {
-    const valid = await runGit(["rev-parse", "--is-inside-work-tree"], checkoutDir).then(
-      (result) => result === "true",
-      () => false,
-    );
-    if (!valid) {
-      needsFetch = true;
-      await rm(checkoutDir, { recursive: true, force: true });
-      exists = false;
+    const rawSha = /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(ref);
+    let exists = false;
+    let needsFetch = refresh;
+    try {
+      exists = (await lstat(checkoutDir)).isDirectory();
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
-  }
 
-  let created = false;
-  let applySparse = false;
-  if (!exists) {
-    needsFetch = true;
-    if (useCache) await mkdir(sourcesCacheDir, { recursive: true });
-    await runGit(
-      [
-        "clone",
-        "--filter=blob:none",
-        "--no-checkout",
-        "--no-tags",
-        ...(rawSha ? [] : ["--depth=1"]),
-        "--",
-        url,
-        checkoutDir,
-      ],
-      undefined,
-      nonInteractive,
-    );
-    created = true;
-    applySparse = true;
-  } else {
-    const currentHead = await tryRunGit(["rev-parse", "--verify", "HEAD"], checkoutDir);
-    if (!currentHead) {
+    if (exists) {
+      const valid = await runGit(["rev-parse", "--is-inside-work-tree"], checkoutDir).then(
+        (result) => result === "true",
+        () => false,
+      );
+      if (!valid) {
+        needsFetch = true;
+        await rm(checkoutDir, { recursive: true, force: true });
+        exists = false;
+      }
+    }
+
+    let created = false;
+    let applySparse = false;
+    if (!exists) {
       needsFetch = true;
+      await runGit(
+        [
+          "clone",
+          "--filter=blob:none",
+          "--no-checkout",
+          "--no-tags",
+          ...(rawSha ? [] : ["--depth=1"]),
+          "--",
+          url,
+          checkoutDir,
+        ],
+        undefined,
+        nonInteractive,
+      );
+      created = true;
       applySparse = true;
-    } else if (rawSha && refresh) {
-      // Commit SHAs are immutable; reuse the cached checkout without refetching.
-      needsFetch = currentHead.toLowerCase() !== ref.toLowerCase();
+    } else {
+      const currentHead = await tryRunGit(["rev-parse", "--verify", "HEAD"], checkoutDir);
+      if (!currentHead) {
+        needsFetch = true;
+        applySparse = true;
+      } else if (rawSha && refresh) {
+        // Commit SHAs are immutable; reuse the cached checkout without refetching.
+        needsFetch = currentHead.toLowerCase() !== ref.toLowerCase();
+      }
     }
-  }
 
-  if (needsFetch) {
-    await runGit(
-      ["fetch", ...(rawSha ? [] : ["--depth=1"]), "origin", ref],
-      checkoutDir,
-      nonInteractive,
-    );
-    if (applySparse) await applySparseCheckout(checkoutDir, sparsePatterns, nonInteractive);
-    const fetchHead = await runGit(["rev-parse", "FETCH_HEAD"], checkoutDir, nonInteractive);
-    const currentHead = created ? undefined : await tryRunGit(["rev-parse", "HEAD"], checkoutDir);
-    if (created || currentHead !== fetchHead) {
-      await runGit(["checkout", "--force", "--detach", "FETCH_HEAD"], checkoutDir, nonInteractive);
+    if (needsFetch) {
+      await runGit(
+        ["fetch", ...(rawSha ? [] : ["--depth=1"]), "origin", ref],
+        checkoutDir,
+        nonInteractive,
+      );
+      if (applySparse) await applySparseCheckout(checkoutDir, sparsePatterns, nonInteractive);
+      const fetchHead = await runGit(["rev-parse", "FETCH_HEAD"], checkoutDir, nonInteractive);
+      const currentHead = created ? undefined : await tryRunGit(["rev-parse", "HEAD"], checkoutDir);
+      if (created || currentHead !== fetchHead) {
+        await runGit(
+          ["checkout", "--force", "--detach", "FETCH_HEAD"],
+          checkoutDir,
+          nonInteractive,
+        );
+      }
     }
-  }
 
-  return checkoutDir;
+    return checkoutDir;
+  } finally {
+    if (releaseLock) await releaseLock();
+  }
 }

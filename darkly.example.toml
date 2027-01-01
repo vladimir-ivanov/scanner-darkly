@@ -1,4 +1,9 @@
 cache_dir = ".darkly"
+# Location for cached Git source checkouts. Relative paths resolve from this
+# config file. Defaults to the platform user cache directory (for example
+# ~/.cache/scanner-darkly/sources on Linux or
+# ~/Library/Caches/scanner-darkly/sources on macOS).
+# source_cache_dir = "~/.cache/scanner-darkly/sources"
 cache_sources = true
 refresh_sources = true
 

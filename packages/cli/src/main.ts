@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { watch } from "chokidar";
-import { resolveGitMetadata, resolveGitSource } from "./git-source.js";
+import { resolveGitMetadata, resolveGitSource, resolveSourceCacheDir } from "./git-source.js";
 import picomatch from "picomatch";
 import { resolve as resolvePath } from "node:path";
 import {
@@ -582,7 +582,7 @@ async function collectExportPages(
       sourceRoot = await resolveGitSource(
         configuredSource.url,
         configuredSource.ref,
-        resolve(configDirectory, config.cache_dir, "sources"),
+        resolveSourceCacheDir(configDirectory, config.source_cache_dir),
         sourceCache.refresh,
         configuredSource.subdir,
         program.opts().nonInteractive === true || process.env.CI === "true",
@@ -653,7 +653,7 @@ async function collectImpactModel(configPath: string, options: ImpactSourceOptio
       sourceRoot = await resolveGitSource(
         configuredSource.url,
         configuredSource.ref,
-        resolve(configDirectory, config.cache_dir, "sources"),
+        resolveSourceCacheDir(configDirectory, config.source_cache_dir),
         sourceCache.refresh,
         configuredSource.subdir,
         program.opts().nonInteractive === true || process.env.CI === "true",
@@ -788,7 +788,7 @@ async function prepareSite(
         sourceRoot = await resolveGitSource(
           source.url,
           source.ref,
-          resolve(configDirectory, config.cache_dir, "sources"),
+          resolveSourceCacheDir(configDirectory, config.source_cache_dir),
           refreshGitSources && sourceCache.refresh,
           source.subdir,
           nonInteractive,
@@ -1400,7 +1400,7 @@ program
             sourceRoot = await resolveGitSource(
               configuredSource.url,
               configuredSource.ref,
-              resolve(configDirectory, config.cache_dir, "sources"),
+              resolveSourceCacheDir(configDirectory, config.source_cache_dir),
               sourceCache.refresh,
               configuredSource.subdir,
               program.opts().nonInteractive === true || process.env.CI === "true",
@@ -1637,11 +1637,15 @@ program
   .command("clean")
   .description("Remove generated Darkly cache data")
   .option("-c, --config <file>", "configuration file", defaultConfigPath)
-  .action(async ({ config: configPath }: { config: string }) => {
+  .option("--sources", "remove cached Git source checkouts instead of the project cache")
+  .action(async ({ config: configPath, sources }: { config: string; sources?: boolean }) => {
     try {
       const absoluteConfigPath = resolve(configPath);
       const config = await loadRuntimeConfig(absoluteConfigPath);
-      const cacheDir = resolve(dirname(absoluteConfigPath), config.cache_dir);
+      const configDirectory = dirname(absoluteConfigPath);
+      const cacheDir = sources
+        ? resolveSourceCacheDir(configDirectory, config.source_cache_dir)
+        : resolve(configDirectory, config.cache_dir);
       await rm(cacheDir, { recursive: true, force: true });
       console.log(`Removed ${cacheDir}`);
     } catch (error) {

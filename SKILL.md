@@ -50,7 +50,7 @@ To collect documentation context for reasoning or RAG, export deterministic `llm
 darkly export --llm --source https://github.com/<org>/<repo> --ref main --min-readme-words 20 --output ./tmp/docs-context
 ```
 
-Remote checkouts are cached under `cache_dir` (default `.darkly`) and fetched with shallow depth-1 selective sparse checkouts for Markdown, assets, and structural/contract files. Caching is enabled by default (`cache_sources = true`); branch and `HEAD` refs refresh to the latest commit on each scan, while full commit SHAs reuse the cached checkout. Pass `--no-cache` for an ephemeral checkout or `--no-refresh` to reuse cached branches without network access. Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Repeat `--source <url>` to preview several repositories together for one command; persistent multi-repo sites should use one `[[sources]]` entry per repository in `darkly.toml`. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
+Remote checkouts are cached in the per-user platform cache (for example `~/.cache/scanner-darkly/sources` on Linux or `~/Library/Caches/scanner-darkly/sources` on macOS) and fetched with shallow depth-1 selective sparse checkouts for Markdown, assets, and structural/contract files. Override the location with `source_cache_dir` in `darkly.toml` or `DARKLY_SOURCE_CACHE_DIR`. Caching is enabled by default (`cache_sources = true`); branch and `HEAD` refs refresh to the latest commit on each scan, while full commit SHAs reuse the cached checkout. Pass `--no-cache` for an ephemeral checkout or `--no-refresh` to reuse cached branches without network access. Use `--ref <branch-tag-or-sha>` and `--subdir <path>` to narrow a repository. Repeat `--source <url>` to preview several repositories together for one command; persistent multi-repo sites should use one `[[sources]]` entry per repository in `darkly.toml`. Use `--validate-links` if you want link, anchor, and image validation for Git sources too.
 
 To see which packages, services, and documents are affected by changing a package or service, query the dependency graph:
 
@@ -79,6 +79,7 @@ A practical configuration template:
 
 ```toml
 cache_dir = ".darkly"
+# source_cache_dir = "~/.cache/scanner-darkly/sources"
 cache_sources = true
 refresh_sources = true
 
@@ -154,7 +155,7 @@ Configuration rules that matter:
 - `darkly build [--source <url>]... [--output <dir>] [--no-open]` — build a static site.
 - `darkly export --llm [--source <url>]... [--output <dir>]` — write `llms.txt` and `llms-full.txt`.
 - `darkly skill install [--global] [--target <dir>]` — install this skill for supported agent directories.
-- `darkly clean` — remove generated cache data.
+- `darkly clean [--sources]` — remove generated project cache data, or cached Git source checkouts with `--sources`.
 
 ## Guardrails
 

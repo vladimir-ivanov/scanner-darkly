@@ -53,8 +53,9 @@ GraphQL, AsyncAPI/Kafka, Kafka topic metadata, and OpenAPI/Swagger — into
 viewer-neutral diagram graphs. The CLI owns config writes, local source
 watching, process startup, and Git source resolution: checkouts are shallow
 depth-1 clones with selective sparse checkout patterns for Markdown includes,
-local assets, and structural/contract files, cached per repository/ref/profile
-by default and refreshed for mutable refs. The adapter owns Rspress staging.
+local assets, and structural/contract files, cached in the per-user platform
+cache per repository/ref/profile by default and refreshed for mutable refs.
+The adapter owns Rspress staging.
 Discovery never writes `darkly.toml` or infers audience metadata or navigation;
 the CLI only appends reviewed candidates when `--write` is passed, and
 navigation is derived from the saved source configuration: multi-source Rspress
