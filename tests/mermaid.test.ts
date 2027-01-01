@@ -83,7 +83,7 @@ describe("mermaid diagrams", () => {
       );
 
       await runCli(["build", "--no-open"], root);
-      const siteDir = join(root, ".darkly/site/rspress");
+      const siteDir = join(root, ".darkly-cache/site/rspress");
       const config = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
       expect(config).toContain("mdx-mermaid");
 

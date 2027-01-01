@@ -176,7 +176,10 @@ describe("per-page metadata and actions", () => {
 
       await runCli(["build", "--no-open"], root);
       const realRoot = await realpath(root);
-      const theme = await readFile(join(root, ".darkly/site/rspress/theme/index.tsx"), "utf8");
+      const theme = await readFile(
+        join(root, ".darkly-cache/site/rspress/theme/index.tsx"),
+        "utf8",
+      );
       expect(theme).toContain(`"commit":"${commit}"`);
       expect(theme).toContain('"path":"guide.md"');
       expect(theme).toContain(`"href":"${new URL(`file://${join(realRoot, "guide.md")}`).href}"`);
@@ -203,7 +206,10 @@ describe("per-page metadata and actions", () => {
 
       await runCli(["build", "--no-open"], root);
       const realRoot = await realpath(root);
-      const theme = await readFile(join(root, ".darkly/site/rspress/theme/index.tsx"), "utf8");
+      const theme = await readFile(
+        join(root, ".darkly-cache/site/rspress/theme/index.tsx"),
+        "utf8",
+      );
       expect(theme).toContain('"path":"docs/guide.md"');
       expect(theme).toContain(
         `"href":"${new URL(`file://${join(realRoot, "docs", "guide.md")}`).href}"`,

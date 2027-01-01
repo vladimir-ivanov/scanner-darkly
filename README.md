@@ -420,8 +420,8 @@ Use `serve` instead of `build` to browse the generated documentation locally.
 the repository. Git sources skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures; add `--validate-links` to
 enable those checks. Default source exclusions omit `test`/`tests`, `benches`,
-and changelog files. Git checkouts are cached under the configured `cache_dir`
-by default. Set `cache_sources = false` (or pass `--no-cache`) to use an
+and changelog files. Git source checkouts are cached in the per-user source
+cache by default. Set `cache_sources = false` (or pass `--no-cache`) to use an
 ephemeral checkout instead, and set `refresh_sources = false` (or pass
 `--no-refresh`) to reuse a cached branch checkout without network access.
 Branch and `HEAD` refs refresh to the latest remote commit on each scan; full
@@ -434,8 +434,13 @@ user outside the project: `~/Library/Caches/scanner-darkly/sources` on macOS,
 `%LOCALAPPDATA%\scanner-darkly\Cache\sources` on Windows. Override the
 location with `source_cache_dir` in `darkly.toml` (relative paths resolve from
 the config file) or `DARKLY_SOURCE_CACHE_DIR`, and remove it with
-`darkly clean --sources`. Project build output continues to use `cache_dir`
-(default `.darkly`).
+`darkly clean --sources`. A project-local `source_cache_dir` also receives a
+generated `.gitignore` when it contains only Darkly cache entries.
+Project-local staging output uses `cache_dir` (default `.darkly-cache`).
+Darkly writes a `.gitignore` inside that directory so the local cache is
+ignored automatically; custom `cache_dir` paths are ignored the same way unless
+the directory contains the config or a source root, in which case only
+Darkly-managed subdirectories are ignored.
 Use repeatable `--exclude <directory-or-glob>` with `scan`, `build`, or `serve`
 to add exclusions for configured or Git sources. A directory name matches that
 directory anywhere in the source; a path with slashes is relative to `--subdir`.

@@ -65,6 +65,7 @@ interface RepositoryLocation {
 const workspaceIgnoredDirectories = new Set([
   ".git",
   ".darkly",
+  ".darkly-cache",
   "node_modules",
   "dist",
   "target",

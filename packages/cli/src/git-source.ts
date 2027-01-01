@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { execFile as execFileCallback } from "node:child_process";
 import { rmSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -275,6 +275,34 @@ export function cleanupTemporaryGitSources(): void {
   temporaryCheckoutRoots.clear();
 }
 
+async function ensureSourceCacheIgnore(cacheDir: string): Promise<void> {
+  await mkdir(cacheDir, { recursive: true, mode: 0o700 });
+  const gitignorePath = join(cacheDir, ".gitignore");
+  try {
+    await lstat(gitignorePath);
+    return;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
+
+  const entries = await readdir(cacheDir).catch(() => [] as string[]);
+  const looksGenerated = (name: string): boolean =>
+    /^.+-(?:[a-f\d]{12})(?:\.lock)?$/.test(name) || name.endsWith(".lock");
+  const containsUserData = entries.some((name) => name !== ".gitignore" && !looksGenerated(name));
+  if (containsUserData) return;
+
+  try {
+    await writeFile(
+      gitignorePath,
+      `# Scanner Darkly Git source cache.\n# Safe to delete; checkouts are recreated or refreshed on the next scan.\n*\n`,
+      { flag: "wx", encoding: "utf8" },
+    );
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST") return;
+    throw error;
+  }
+}
+
 export async function resolveGitSource(
   url: string,
   ref: string,
@@ -310,7 +338,7 @@ export async function resolveGitSource(
   }
   let releaseLock: (() => Promise<void>) | undefined;
   if (useCache) {
-    await mkdir(sourcesCacheDir, { recursive: true, mode: 0o700 });
+    await ensureSourceCacheIgnore(sourcesCacheDir);
     releaseLock = await acquireCacheLock(`${checkoutDir}.lock`);
   }
   try {

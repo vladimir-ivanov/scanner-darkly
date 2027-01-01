@@ -495,6 +495,31 @@ function pathsOverlap(left: string, right: string): boolean {
   );
 }
 
+function pathContains(parent: string, child: string): boolean {
+  const relativePath = relative(resolve(parent), resolve(child));
+  return (
+    relativePath === "" ||
+    (!isAbsolute(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${sep}`))
+  );
+}
+
+async function ensureProjectCacheIgnore(
+  cacheDir: string,
+  containsUserData: boolean,
+): Promise<void> {
+  await mkdir(cacheDir, { recursive: true });
+  const gitignorePath = join(cacheDir, ".gitignore");
+  const contents = containsUserData
+    ? `# Scanner Darkly local cache and generated site staging.\n/site/\n/sources/\n`
+    : `# Scanner Darkly local cache and generated site staging.\n# Safe to delete; Darkly recreates this directory on the next run.\n*\n`;
+  try {
+    await writeFile(gitignorePath, contents, { flag: "wx", encoding: "utf8" });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST") return;
+    throw error;
+  }
+}
+
 function sourceOverrides(sources: string[], ref: string, subdir: string): SourceOverride[] {
   return sources.map((url) => ({ url, ref, subdir }));
 }
@@ -939,8 +964,14 @@ async function prepareSite(
     fallback: config.audience.fallback,
   };
 
+  const localCacheDir = resolve(configDirectory, config.cache_dir);
+  const cacheContainsUserData =
+    pathContains(localCacheDir, configDirectory) ||
+    sources.some((source) => pathContains(localCacheDir, source.root));
+  await ensureProjectCacheIgnore(localCacheDir, cacheContainsUserData);
+
   if (config.viewer.target === "mdbook") {
-    const siteDir = resolve(configDirectory, config.cache_dir, "site/mdbook");
+    const siteDir = resolve(localCacheDir, "site/mdbook");
     await stageMdBook(siteDir, {
       title: config.site.title,
       pages,
@@ -950,7 +981,7 @@ async function prepareSite(
     return { config, siteDir, sources, port: config.viewer.rspress.port };
   }
 
-  const siteDir = resolve(configDirectory, config.cache_dir, "site/rspress");
+  const siteDir = resolve(localCacheDir, "site/rspress");
   if (outDir) {
     if (
       pathsOverlap(siteDir, outDir) ||
@@ -1066,7 +1097,9 @@ async function startServer(
         const segments = relative.split("/");
         if (
           segments.some((segment) =>
-            [".git", "node_modules", ".darkly", "dist", "target"].includes(segment),
+            [".git", "node_modules", ".darkly", ".darkly-cache", "dist", "target"].includes(
+              segment,
+            ),
           )
         ) {
           return true;
@@ -1141,6 +1174,7 @@ program
       const artifacts = await detectArtifacts(process.cwd(), [
         "**/.git/**",
         "**/.darkly/**",
+        "**/.darkly-cache/**",
         "**/node_modules/**",
         "**/dist/**",
         "**/target/**",
@@ -1158,6 +1192,9 @@ program
       }
       const valueList = enabled.map((name) => JSON.stringify(name)).join(", ");
       const config = [
+        "# Project-local generated staging/cache directory; Darkly adds .gitignore.",
+        'cache_dir = ".darkly-cache"',
+        "",
         "[site]",
         'title = "Engineering Docs"',
         'base = "/"',

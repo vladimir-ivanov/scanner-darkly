@@ -68,7 +68,11 @@ Caching and refresh behavior are also configurable with `cache_sources` and
 first use. Git checkouts use sparse checkout patterns covering the configured
 Markdown includes, local assets, structural/contract files, and configured
 exclusions. Concurrent processes coordinate through a per-entry lock, and
-`cache_dir` remains the project-local location for staged sites.
+`cache_dir` (default `.darkly-cache`) remains the project-local location for
+staged sites. Darkly writes a `.gitignore` inside that directory, so local
+cache contents are ignored by Git; custom cache directories receive the same
+generated ignore file. A project-local `source_cache_dir` receives an ignore
+file too when it contains only Darkly-managed checkouts.
 
 Git source scans skip link, anchor, and image validation by default because
 repository-wide Markdown often includes fixtures. Pass `--validate-links` to

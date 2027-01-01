@@ -38,7 +38,7 @@ by `darkly skill install`.
 ## Guardrails
 
 - Make documentation and comment updates in the same change as the code.
-- Do not edit generated output under `.darkly/` or `dist/`.
+- Do not edit generated output under `.darkly-cache/` or `dist/`.
 - Do not treat `npm run check:docs` as proof that prose is accurate; it checks
   coverage only.
 - Do not confuse this contributor skill with the product `SKILL.md`.

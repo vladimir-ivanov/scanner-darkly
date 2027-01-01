@@ -148,6 +148,7 @@ function kindForPath(path: string, content: string): ArtifactKind | undefined {
 const artifactDefaultExcludes = [
   "**/.git/**",
   "**/.darkly/**",
+  "**/.darkly-cache/**",
   "**/node_modules/**",
   "**/dist/**",
   "**/target/**",

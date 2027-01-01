@@ -4,7 +4,14 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const ignoredDirectories = new Set([".git", ".darkly", ".turbo", "dist", "node_modules"]);
+const ignoredDirectories = new Set([
+  ".git",
+  ".darkly",
+  ".darkly-cache",
+  ".turbo",
+  "dist",
+  "node_modules",
+]);
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

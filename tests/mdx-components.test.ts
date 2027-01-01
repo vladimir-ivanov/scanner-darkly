@@ -185,14 +185,20 @@ describe("missing MDX components", () => {
       expect(stderr).toContain("./components/icons");
       expect(stderr).toContain("./widget");
 
-      const staged = await readFile(join(root, ".darkly/site/rspress/docs/guide.mdx"), "utf8");
+      const staged = await readFile(
+        join(root, ".darkly-cache/site/rspress/docs/guide.mdx"),
+        "utf8",
+      );
       expect(staged).toContain("export const Badge = (() => {");
       expect(staged).toContain("export const icons = (() => {");
       expect(staged).toContain("export const Widget = (() => {");
       expect(staged).not.toContain('from "./components/');
       expect(staged).not.toContain('from "./widget"');
 
-      const html = await readFile(join(root, ".darkly/site/rspress/doc_build/guide.html"), "utf8");
+      const html = await readFile(
+        join(root, ".darkly-cache/site/rspress/doc_build/guide.html"),
+        "utf8",
+      );
       expect(html).toContain("Badge text");
       expect(html).toContain("Warning text");
       expect(html).toContain("Widget");
@@ -228,7 +234,7 @@ describe("missing MDX components", () => {
       const { stderr } = await runCli(["build", "--no-open"], root);
       expect(stderr).toContain("rendering fallback instead: broken.mdx");
 
-      const siteDir = join(root, ".darkly/site/rspress");
+      const siteDir = join(root, ".darkly-cache/site/rspress");
       await expect(stat(join(siteDir, "docs/broken.mdx"))).rejects.toThrow();
       const staged = await readFile(join(siteDir, "docs/broken.md"), "utf8");
       expect(staged).toContain("This page could not be rendered as MDX");
@@ -279,7 +285,10 @@ describe("missing MDX components", () => {
 
       await runCli(["build", "--no-open"], root);
 
-      const html = await readFile(join(root, ".darkly/site/rspress/doc_build/guide.html"), "utf8");
+      const html = await readFile(
+        join(root, ".darkly-cache/site/rspress/doc_build/guide.html"),
+        "utf8",
+      );
       expect(html).toContain('data-darkly-missing-component="MissingWidget"');
       expect(html).toContain("Missing component:");
       expect(html).toContain("Body copy");
@@ -287,7 +296,7 @@ describe("missing MDX components", () => {
       expect(html).toContain("After.");
       expect(html).toContain('data-darkly-missing-component="MissingInExport"');
       const audit = await readFile(
-        join(root, ".darkly/site/rspress/docs/darkly-audit-report.md"),
+        join(root, ".darkly-cache/site/rspress/docs/darkly-audit-report.md"),
         "utf8",
       );
       expect(audit).toContain("mdx/missing-component");

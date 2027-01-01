@@ -98,9 +98,17 @@ describe("zero-config mode", () => {
 
       await runCli(["build", "--no-open"], root);
 
-      const htmlPath = join(root, ".darkly", "site", "rspress", "doc_build", "index.html");
+      const htmlPath = join(root, ".darkly-cache", "site", "rspress", "doc_build", "index.html");
       await expect(stat(htmlPath)).resolves.toBeDefined();
       expect(await readFile(htmlPath, "utf8")).toContain("Local Docs");
+      const cacheGitignore = await readFile(join(root, ".darkly-cache", ".gitignore"), "utf8");
+      expect(cacheGitignore).toContain("Scanner Darkly");
+      expect(cacheGitignore).toContain("*");
+      await execFile("git", ["init", "--initial-branch=main", root]);
+      const status = await execFile("git", ["-C", root, "status", "--porcelain"], {
+        encoding: "utf8",
+      });
+      expect(status.stdout).not.toContain(".darkly-cache");
       await expect(stat(join(root, "darkly.toml"))).rejects.toThrow();
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -139,7 +139,7 @@ export const configSchema = z
       })
       .strict()
       .prefault({}),
-    cache_dir: z.string().min(1).default(".darkly"),
+    cache_dir: z.string().min(1).default(".darkly-cache"),
     source_cache_dir: z.string().min(1).optional(),
     cache_sources: z.boolean().default(true),
     refresh_sources: z.boolean().default(true),

@@ -54,7 +54,9 @@ describe("Git source checkout", () => {
       expect(await readFile(join(checkout, "docs", "README.md"), "utf8")).toContain("# Docs");
       await expect(stat(join(checkout, "src"))).rejects.toThrow();
       await expect(stat(join(cache))).resolves.toBeDefined();
-      expect((await readdir(cache))[0]).toMatch(/repository-[a-f\d]{12}/);
+      const cacheEntries = await readdir(cache);
+      expect(cacheEntries.find((name) => /^repository-[a-f\d]{12}$/.test(name))).toBeDefined();
+      expect(await readFile(join(cache, ".gitignore"), "utf8")).toContain("Scanner Darkly");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -464,6 +466,26 @@ describe("Git source checkout", () => {
       expect(first).toBe(second);
       expect(await readFile(join(first, "README.md"), "utf8")).toContain("# Concurrent");
       expect((await readdir(cache)).filter((name) => name.endsWith(".lock"))).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not take over a source cache directory containing user files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "darkly-git-cache-user-files-"));
+    const repo = join(root, "repository");
+    const cache = join(root, "cache");
+    try {
+      await execFile("git", ["init", "--initial-branch=main", repo]);
+      await writeFile(join(repo, "README.md"), "# User cache guard\n");
+      await commitAll(repo, "user cache guard");
+      await mkdir(cache, { recursive: true });
+      await writeFile(join(cache, "keep.txt"), "user file\n");
+
+      await resolveGitSource(pathToFileURL(repo).href, "main", cache);
+
+      await expect(stat(join(cache, ".gitignore"))).rejects.toThrow();
+      expect(await readFile(join(cache, "keep.txt"), "utf8")).toBe("user file\n");
     } finally {
       await rm(root, { recursive: true, force: true });
     }

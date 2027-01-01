@@ -1,4 +1,6 @@
-cache_dir = ".darkly"
+# Project-local generated staging/cache directory. Darkly creates a .gitignore
+# inside it so generated files are not committed.
+cache_dir = ".darkly-cache"
 # Location for cached Git source checkouts. Relative paths resolve from this
 # config file. Defaults to the platform user cache directory (for example
 # ~/.cache/scanner-darkly/sources on Linux or
@@ -28,6 +30,7 @@ include = ["**/*.md", "**/*.mdx"]
 exclude = [
   "**/.git/**",
   "**/.darkly/**",
+  "**/.darkly-cache/**",
   "**/node_modules/**",
   "**/dist/**",
   "**/target/**",

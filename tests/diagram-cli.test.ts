@@ -33,7 +33,9 @@ describe("darkly init", () => {
         },
       );
 
-      const config = parseConfig(await readFile(configPath, "utf8"), configPath);
+      const configText = await readFile(configPath, "utf8");
+      const config = parseConfig(configText, configPath);
+      expect(configText).toContain('cache_dir = ".darkly-cache"');
       expect(config.sources).toHaveLength(1);
       expect(config.sources[0]).toMatchObject({ name: "local", path: ".", mount: "/" });
       expect(config.diagrams).toEqual({ enabled: [], mount: "/architecture" });

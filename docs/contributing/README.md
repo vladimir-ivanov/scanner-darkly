@@ -18,7 +18,7 @@ npm run check:boundaries
 npm run check:docs
 ```
 
-Keep core logic viewer-neutral, keep generated output under `.darkly/`, and
+Keep core logic viewer-neutral, keep generated output under `.darkly-cache/`, and
 add focused Vitest coverage for behavior changes. Update affected Markdown,
 examples, Mermaid diagrams, and code comments in the same change. Contributor
 agent guidance lives in `AGENTS.md` and `.agents/skills/docs-sync/SKILL.md`;

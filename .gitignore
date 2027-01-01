@@ -4,7 +4,9 @@ dist/
 **/dist/
 coverage/
 .cache/
+# Scanner Darkly local cache and generated staging output
 .darkly/
+.darkly-cache/
 .turbo/
 
 # IDE and editor settings
