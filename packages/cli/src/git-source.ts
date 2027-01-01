@@ -96,6 +96,28 @@ async function runGit(args: string[], cwd?: string, nonInteractive = true): Prom
   }
 }
 
+export interface GitMetadata {
+  root?: string;
+  commit?: string;
+}
+
+async function tryRunGit(args: string[], cwd: string): Promise<string | undefined> {
+  try {
+    return await runGit(args, cwd);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function resolveGitMetadata(directory: string): Promise<GitMetadata> {
+  const root = await tryRunGit(["rev-parse", "--show-toplevel"], directory);
+  const commit = await tryRunGit(["rev-parse", "HEAD"], directory);
+  return {
+    ...(root ? { root } : {}),
+    ...(commit && /^[a-f\d]{40}(?:[a-f\d]{24})?$/i.test(commit) ? { commit } : {}),
+  };
+}
+
 export async function resolveGitSource(
   url: string,
   ref: string,

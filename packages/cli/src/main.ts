@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { watch } from "chokidar";
-import { resolveGitSource } from "./git-source.js";
+import { resolveGitMetadata, resolveGitSource } from "./git-source.js";
 import picomatch from "picomatch";
 import { resolve as resolvePath } from "node:path";
 import {
@@ -764,21 +764,42 @@ async function prepareSite(
     }
     sources.push({ root, include: source.include, exclude: source.exclude });
     const audienceDefaults = source.audience_defaults;
-    const sourcePages = documents.map((document) => ({
-      ...document,
-      sourceName: source.name,
-      ...(source.label ? { sourceLabel: source.label } : {}),
-      mount: source.mount,
-      title: inferPageTitle(document.content, document.relPath),
-      audience: resolveAudience(
-        { ...document, audienceDefaults },
-        { required: config.audience.required, fallback: config.audience.fallback },
-      ).audience,
-      audienceDefaults,
-      ...(source.url ? { sourceUrl: source.url } : {}),
-      sourceRef: source.ref,
-      sourceSubdir: source.subdir,
-    }));
+    const sourceGit = await resolveGitMetadata(sourceRoot);
+    const normalizedSubdir = source.subdir.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "") || ".";
+    const canonicalGitRoot = sourceGit.root ? await realpath(sourceGit.root) : undefined;
+    const sourcePages = await Promise.all(
+      documents.map(async (document) => {
+        const absolutePath = resolve(root, document.relPath);
+        const gitRelativePath = canonicalGitRoot
+          ? relative(canonicalGitRoot, await realpath(absolutePath))
+          : undefined;
+        const sourcePath =
+          gitRelativePath &&
+          !isAbsolute(gitRelativePath) &&
+          gitRelativePath !== ".." &&
+          !gitRelativePath.startsWith(`..${sep}`)
+            ? gitRelativePath.split(sep).join("/")
+            : posix.normalize(posix.join(normalizedSubdir, document.relPath));
+        return {
+          ...document,
+          sourceName: source.name,
+          ...(source.label ? { sourceLabel: source.label } : {}),
+          mount: source.mount,
+          title: inferPageTitle(document.content, document.relPath),
+          audience: resolveAudience(
+            { ...document, audienceDefaults },
+            { required: config.audience.required, fallback: config.audience.fallback },
+          ).audience,
+          audienceDefaults,
+          ...(source.url ? { sourceUrl: source.url } : {}),
+          sourceRef: source.ref,
+          sourceSubdir: source.subdir,
+          sourcePath,
+          ...(sourceGit.commit ? { sourceCommit: sourceGit.commit } : {}),
+          ...(!source.url ? { localPath: absolutePath } : {}),
+        };
+      }),
+    );
     if (config.viewer.target === "rspress") {
       const collectedAssets = await collectRspressAssets(root, source.name, sourcePages);
       assets.push(...collectedAssets.assets);

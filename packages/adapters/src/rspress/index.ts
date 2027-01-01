@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, posix, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { get as httpGet } from "node:http";
@@ -32,6 +33,9 @@ export interface RspressPage extends ScannedDocument {
   sourceUrl?: string;
   sourceRef?: string;
   sourceSubdir?: string;
+  sourcePath?: string;
+  sourceCommit?: string;
+  localPath?: string;
   audience?: AudienceId;
   audienceDefaults?: readonly AudienceDefault[];
   generated?: boolean;
@@ -151,14 +155,16 @@ function rewriteLinksOutsideInlineCode(line: string, page: RspressPage): string 
     .join("");
 }
 
-function remoteBlobUrl(page: RspressPage, repositoryPath: string): string | undefined {
-  if (!page.sourceUrl || !page.sourceRef) return undefined;
-  const ref = page.sourceRef === "HEAD" ? "main" : page.sourceRef;
-  let url = page.sourceUrl.trim();
-  if (/^git@([^:]+):(.+)$/.test(url)) {
-    const match = url.match(/^git@([^:]+):(.+)$/);
-    if (match) url = `https://${match[1]}/${match[2]}`;
-  }
+interface RemoteRepository {
+  base: string;
+  hostname: string;
+  pathname: string;
+}
+
+function remoteRepository(sourceUrl: string): RemoteRepository | undefined {
+  let url = sourceUrl.trim();
+  const sshMatch = url.match(/^git@([^:]+):(.+)$/);
+  if (sshMatch) url = `https://${sshMatch[1]}/${sshMatch[2]}`;
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -169,23 +175,203 @@ function remoteBlobUrl(page: RspressPage, repositoryPath: string): string | unde
   parsed.password = "";
   parsed.search = "";
   parsed.hash = "";
-  let base = parsed
+  const base = parsed
     .toString()
     .replace(/\/+$/, "")
     .replace(/\.git$/i, "");
+  let pathname = "";
+  try {
+    pathname = new URL(base).pathname.replace(/^\/+|\/+$/g, "");
+  } catch {
+    return undefined;
+  }
+  return { base, hostname: parsed.hostname, pathname };
+}
+
+function remoteRef(page: RspressPage): string | undefined {
+  if (page.sourceCommit) return page.sourceCommit;
+  if (!page.sourceRef) return undefined;
+  return page.sourceRef === "HEAD" ? "main" : page.sourceRef;
+}
+
+function remoteBlobUrl(page: RspressPage, repositoryPath: string): string | undefined {
+  if (!page.sourceUrl) return undefined;
+  const ref = remoteRef(page);
+  const repository = remoteRepository(page.sourceUrl);
+  if (!ref || !repository) return undefined;
   const path = repositoryPath.replace(/^\/+/, "");
 
-  if (/github\.com$/i.test(parsed.hostname)) {
-    return `${base}/blob/${encodeURIComponent(ref)}/${path}`;
+  if (/github\.com$/i.test(repository.hostname)) {
+    return `${repository.base}/blob/${encodeURIComponent(ref)}/${path}`;
   }
-  if (/gitlab/i.test(parsed.hostname) || /\/-\/?/.test(parsed.pathname)) {
-    return `${base}/-/blob/${encodeURIComponent(ref)}/${path}`;
+  if (/gitlab/i.test(repository.hostname) || /\/-\/?/.test(repository.pathname)) {
+    return `${repository.base}/-/blob/${encodeURIComponent(ref)}/${path}`;
   }
-  if (/visualstudio\.com$/i.test(parsed.hostname) || /dev\.azure\.com$/i.test(parsed.hostname)) {
+  if (
+    /visualstudio\.com$/i.test(repository.hostname) ||
+    /dev\.azure\.com$/i.test(repository.hostname)
+  ) {
     const query = new URLSearchParams({ path: `/${path}`, version: `GB${ref}` });
-    return `${base}?${query.toString()}`;
+    return `${repository.base}?${query.toString()}`;
   }
-  return `${base}/blob/${encodeURIComponent(ref)}/${path}`;
+  return `${repository.base}/blob/${encodeURIComponent(ref)}/${path}`;
+}
+
+function remoteCommitUrl(page: RspressPage): string | undefined {
+  if (!page.sourceUrl || !page.sourceCommit) return undefined;
+  const repository = remoteRepository(page.sourceUrl);
+  if (!repository) return undefined;
+  const ref = encodeURIComponent(page.sourceCommit);
+  if (/gitlab/i.test(repository.hostname) || /\/-\/?/.test(repository.pathname)) {
+    return `${repository.base}/-/commit/${ref}`;
+  }
+  return `${repository.base}/commit/${ref}`;
+}
+
+function encodedFilePath(path: string): string {
+  const normalized = path.replaceAll("\\", "/");
+  const prefixed = normalized.startsWith("/") ? normalized : `/${normalized}`;
+  return prefixed
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+function localVscodeUrl(localPath: string): string {
+  return `vscode://file${encodedFilePath(localPath)}`;
+}
+
+function localIntellijUrl(localPath: string): string {
+  return `idea://open?file=${encodeURIComponent(localPath)}&line=1`;
+}
+
+function remoteVscodeUrl(page: RspressPage, repositoryPath: string): string | undefined {
+  if (!page.sourceUrl) return undefined;
+  const repository = remoteRepository(page.sourceUrl);
+  const ref = remoteRef(page);
+  if (!repository || !ref) return undefined;
+  if (!/^github\.com$/i.test(repository.hostname) || !repository.pathname) return undefined;
+  const path = repositoryPath
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `https://vscode.dev/github/${repository.pathname}/blob/${encodeURIComponent(ref)}/${path}`;
+}
+
+function pageSourcePath(page: RspressPage): string {
+  if (page.sourcePath) return page.sourcePath.replaceAll("\\", "/");
+  const subdir = (page.sourceSubdir ?? ".").replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  return posix.normalize(posix.join(subdir || ".", page.relPath));
+}
+
+export interface RspressPageAction {
+  id: string;
+  label: string;
+  href: string;
+  external?: boolean;
+}
+
+export interface RspressPageMetadata {
+  title: string;
+  source: string;
+  path: string;
+  href?: string;
+  remoteUrl?: string;
+  commit?: string;
+  shortCommit?: string;
+  commitUrl?: string;
+  audience?: string;
+  actions: RspressPageAction[];
+}
+
+function assistantPrompt(page: RspressPage, metadata: RspressPageMetadata): string {
+  const lines = [
+    `Help me review this documentation page: ${page.title}`,
+    `Source: ${metadata.source}`,
+    `Path: ${metadata.path}`,
+  ];
+  if (metadata.href) lines.push(`Link: ${metadata.href}`);
+  if (metadata.commit) lines.push(`Commit: ${metadata.commit}`);
+  lines.push("", "Summarize the page and suggest concrete improvements.");
+  return lines.join("\n");
+}
+
+function buildPageMetadata(site: RspressSite): Record<string, RspressPageMetadata> {
+  const entries: Record<string, RspressPageMetadata> = {};
+  for (const page of site.pages) {
+    if (page.generated) continue;
+    const sourcePath = pageSourcePath(page);
+    const remoteUrl = remoteBlobUrl(page, sourcePath);
+    const href = remoteUrl ?? (page.localPath ? pathToFileURL(page.localPath).href : undefined);
+    const commitUrl = remoteCommitUrl(page);
+    const audienceLabel = page.audience
+      ? (site.audience?.tabs.find((tab) => tab.id === page.audience)?.label ?? page.audience)
+      : undefined;
+    const metadata: RspressPageMetadata = {
+      title: page.title,
+      source: page.sourceLabel ?? page.sourceName,
+      path: sourcePath,
+      ...(href ? { href } : {}),
+      ...(remoteUrl ? { remoteUrl } : {}),
+      ...(page.sourceCommit
+        ? {
+            commit: page.sourceCommit,
+            shortCommit: page.sourceCommit.slice(0, 12),
+          }
+        : {}),
+      ...(commitUrl ? { commitUrl } : {}),
+      ...(audienceLabel ? { audience: audienceLabel } : {}),
+      actions: [],
+    };
+    const prompt = assistantPrompt(page, metadata);
+    const vscodeUrl =
+      (page.localPath ? localVscodeUrl(page.localPath) : undefined) ??
+      remoteVscodeUrl(page, sourcePath);
+    const intellijUrl = page.localPath ? localIntellijUrl(page.localPath) : undefined;
+    metadata.actions = [
+      {
+        id: "claude",
+        label: "Open in Claude",
+        href: `https://claude.ai/new?q=${encodeURIComponent(prompt)}`,
+        external: true,
+      },
+      {
+        id: "chatgpt",
+        label: "Open in ChatGPT",
+        href: `https://chatgpt.com/?q=${encodeURIComponent(prompt)}`,
+        external: true,
+      },
+      {
+        id: "copilot",
+        label: "Open in GitHub Copilot",
+        href: `https://github.com/copilot?prompt=${encodeURIComponent(prompt)}`,
+        external: true,
+      },
+      ...(vscodeUrl
+        ? [
+            {
+              id: "vscode",
+              label: "Open in VS Code",
+              href: vscodeUrl,
+              external: vscodeUrl.startsWith("https://"),
+            },
+          ]
+        : []),
+      ...(intellijUrl
+        ? [
+            {
+              id: "intellij",
+              label: "Open in IntelliJ IDEA",
+              href: intellijUrl,
+              external: false,
+            },
+          ]
+        : []),
+    ];
+    entries[pageRoute(page)] = metadata;
+  }
+  return entries;
 }
 
 function rewriteProviderLinks(line: string, page: RspressPage): string {
@@ -796,6 +982,113 @@ export default function DarklyAudience({ tabs = [], routes = {}, base = "/" }) {
 `;
 }
 
+function generatedPageMetaComponent(): string {
+  return `import { useLocation } from "@rspress/core/runtime";
+
+function normalizeRoute(pathname, base) {
+  let route = pathname || "/";
+  const normalizedBase = base && base !== "/" ? base.replace(/\\/+$/, "") : "";
+  if (normalizedBase && route.startsWith(normalizedBase)) {
+    route = route.slice(normalizedBase.length) || "/";
+  }
+  if (!route.startsWith("/")) route = \`/\${route}\`;
+  if (route.length > 1 && !route.endsWith("/")) route += "/";
+  return route;
+}
+
+export default function DarklyPageMeta({ pages = {}, base = "/" }) {
+  const location = useLocation();
+  const route = normalizeRoute(location?.pathname ?? "/", base);
+  const meta = pages[route];
+  if (!meta) return null;
+  return (
+    <div className="darkly-page-meta">
+      <details className="darkly-page-meta__details">
+        <summary className="darkly-page-meta__summary">
+          <span className="darkly-page-meta__label">Metadata</span>
+          <span className="darkly-page-meta__path">{meta.path}</span>
+          {meta.shortCommit ? (
+            <code className="darkly-page-meta__commit" title={meta.commit}>
+              {meta.shortCommit}
+            </code>
+          ) : null}
+        </summary>
+        <div className="darkly-page-meta__panel">
+          <dl className="darkly-page-meta__facts">
+            <div className="darkly-page-meta__fact">
+              <dt>Source</dt>
+              <dd>{meta.source}</dd>
+            </div>
+            <div className="darkly-page-meta__fact">
+              <dt>Path</dt>
+              <dd>
+                {meta.href ? (
+                  <a
+                    href={meta.href}
+                    target={meta.href.startsWith("https://") ? "_blank" : undefined}
+                    rel={meta.href.startsWith("https://") ? "noreferrer" : undefined}
+                  >
+                    {meta.path}
+                  </a>
+                ) : (
+                  <code>{meta.path}</code>
+                )}
+              </dd>
+            </div>
+            {meta.remoteUrl ? (
+              <div className="darkly-page-meta__fact">
+                <dt>URL</dt>
+                <dd>
+                  <a href={meta.remoteUrl} target="_blank" rel="noreferrer">
+                    {meta.remoteUrl}
+                  </a>
+                </dd>
+              </div>
+            ) : null}
+            {meta.commit ? (
+              <div className="darkly-page-meta__fact">
+                <dt>Commit</dt>
+                <dd>
+                  {meta.commitUrl ? (
+                    <a href={meta.commitUrl} target="_blank" rel="noreferrer" title={meta.commit}>
+                      <code>{meta.shortCommit}</code>
+                    </a>
+                  ) : (
+                    <code title={meta.commit}>{meta.shortCommit}</code>
+                  )}
+                </dd>
+              </div>
+            ) : null}
+            {meta.audience ? (
+              <div className="darkly-page-meta__fact">
+                <dt>Audience</dt>
+                <dd>{meta.audience}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {meta.actions && meta.actions.length > 0 ? (
+            <div className="darkly-page-meta__actions" role="group" aria-label="Document actions">
+              {meta.actions.map((action) => (
+                <a
+                  key={action.id}
+                  className="darkly-page-meta__action"
+                  href={action.href}
+                  target={action.external ? "_blank" : undefined}
+                  rel={action.external ? "noreferrer" : undefined}
+                >
+                  {action.label}
+                </a>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </details>
+    </div>
+  );
+}
+`;
+}
+
 function generatedMissingComponentsModule(missingComponents: string[]): string {
   return `import { createElement } from "react";
 
@@ -855,15 +1148,22 @@ function generatedThemeIndex(
   site: RspressSite,
   hasMissingComponents: boolean,
   hasMermaid: boolean,
+  pageMetadata: Record<string, RspressPageMetadata>,
 ): string {
+  const hasPageMeta = Object.keys(pageMetadata).length > 0;
   const audienceProps = {
     tabs: site.audience?.tabs ?? [],
     routes: audienceRouteMap(site),
     base: site.base,
   };
+  const pageMetaProps = {
+    pages: pageMetadata,
+    base: site.base,
+  };
   const imports = [
     'import { Layout as OriginalLayout } from "@rspress/core/theme-original";',
     ...(site.audience ? ['import DarklyAudience from "../darkly-audience";'] : []),
+    ...(hasPageMeta ? ['import DarklyPageMeta from "../darkly-page-meta";'] : []),
     ...(hasMissingComponents
       ? ['import { missingComponents } from "../darkly-missing-components";']
       : []),
@@ -877,14 +1177,19 @@ function generatedThemeIndex(
   const layoutProps = [
     "      {...props}",
     ...(site.audience ? ["      beforeRightNavItems={<DarklyAudience {...audience} />}"] : []),
+    ...(hasPageMeta ? ["      beforeDocContent={<DarklyPageMeta {...pageMeta} />}"] : []),
     ...(hasMissingComponents || hasMermaid
       ? [`      components={{ ${componentEntries.join(", ")} }}`]
       : []),
   ];
+  const constants = [
+    ...(site.audience ? [`const audience = ${JSON.stringify(audienceProps)};`] : []),
+    ...(hasPageMeta ? [`const pageMeta = ${JSON.stringify(pageMetaProps)};`] : []),
+  ];
   return `${imports.join("\n")}
 
 export * from "@rspress/core/theme-original";
-${site.audience ? `\nconst audience = ${JSON.stringify(audienceProps)};\n` : ""}
+${constants.length > 0 ? `\n${constants.join("\n")}\n` : ""}
 export function Layout(props) {
   return (
     <OriginalLayout
@@ -1297,7 +1602,10 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   ].sort();
   const hasMissingComponents = missingComponents.length > 0;
   const hasMermaid = stagingSite.pages.some((page) => hasMermaidDiagram(page.content));
-  const themeRequired = Boolean(stagingSite.audience) || hasMissingComponents || hasMermaid;
+  const pageMetadata = buildPageMetadata(stagingSite);
+  const hasPageMeta = Object.keys(pageMetadata).length > 0;
+  const themeRequired =
+    Boolean(stagingSite.audience) || hasMissingComponents || hasMermaid || hasPageMeta;
   const fallbackPages: Record<string, FallbackSource> = {};
   const hasRootIndexPage = stagingSite.pages.some((page) =>
     /^index\.mdx?$/i.test(stagedPath(page)),
@@ -1311,6 +1619,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
     ".darkly-manifest.json",
     fallbackManifestFile,
     ...(stagingSite.audience ? ["darkly-audience.tsx"] : []),
+    ...(hasPageMeta ? ["darkly-page-meta.tsx"] : []),
     ...(hasMissingComponents ? ["darkly-missing-components.tsx"] : []),
     ...(themeRequired ? ["theme/index.tsx"] : []),
     ...stagingSite.pages.map((page) => `docs/${stagedPath(page)}`),
@@ -1374,6 +1683,9 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   if (stagingSite.audience) {
     await writeIfChanged(join(siteDir, "darkly-audience.tsx"), generatedAudienceComponent());
   }
+  if (hasPageMeta) {
+    await writeIfChanged(join(siteDir, "darkly-page-meta.tsx"), generatedPageMetaComponent());
+  }
   if (hasMissingComponents) {
     await writeIfChanged(
       join(siteDir, "darkly-missing-components.tsx"),
@@ -1383,7 +1695,7 @@ export async function stageRspress(siteDir: string, site: RspressSite): Promise<
   if (themeRequired) {
     await writeIfChanged(
       join(siteDir, "theme", "index.tsx"),
-      generatedThemeIndex(stagingSite, hasMissingComponents, hasMermaid),
+      generatedThemeIndex(stagingSite, hasMissingComponents, hasMermaid, pageMetadata),
     );
   }
   await writeIfChanged(

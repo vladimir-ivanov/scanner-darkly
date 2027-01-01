@@ -128,6 +128,9 @@ describe("Git source checkout", () => {
         '<svg xmlns="http://www.w3.org/2000/svg"><title>Public fallback</title></svg>\n',
       );
       await commitAll(repo, "add docs");
+      const commit = (
+        await execFile("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" })
+      ).stdout.trim();
       await writeFile(configPath, 'cache_dir = "cache"\n\n[site]\ntitle = "Git source test"\n');
 
       const buildResult = await execFile(
@@ -232,6 +235,15 @@ describe("Git source checkout", () => {
       expect(
         await readFile(join(root, "cache", "site", "rspress", "rspress.config.mjs"), "utf8"),
       ).toContain('"text": "Audit"');
+      const stagedTheme = await readFile(
+        join(root, "cache", "site", "rspress", "theme", "index.tsx"),
+        "utf8",
+      );
+      expect(stagedTheme).toContain(`"commit":"${commit}"`);
+      expect(stagedTheme).toContain('"path":"docs/guide.mdx"');
+      expect(stagedTheme).toContain(
+        `"href":"${pathToFileURL(repo).href.replace(/\/$/, "")}/blob/${commit}/docs/guide.mdx"`,
+      );
       const sourceReadme = await readFile(
         join(root, "cache", "site", "rspress", "docs", "repository-readme.md"),
         "utf8",

@@ -141,9 +141,15 @@ describe("missing MDX components", () => {
         pages: [page("README.md", "# Home\n"), page("guide.mdx", "# Guide\n")],
       });
       await expect(stat(join(siteDir, "darkly-missing-components.tsx"))).rejects.toThrow();
-      await expect(stat(join(siteDir, "theme/index.tsx"))).rejects.toThrow();
+      const updatedTheme = await readFile(join(siteDir, "theme/index.tsx"), "utf8");
+      expect(updatedTheme).not.toContain("missingComponents");
+      expect(updatedTheme).toContain("DarklyPageMeta");
+      const updatedManifest = JSON.parse(
+        await readFile(join(siteDir, ".darkly-manifest.json"), "utf8"),
+      ) as { files: string[] };
+      expect(updatedManifest.files).not.toContain("darkly-missing-components.tsx");
       const updatedConfig = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
-      expect(updatedConfig).not.toContain("themeDir");
+      expect(updatedConfig).toContain("themeDir");
     } finally {
       await rm(siteDir, { recursive: true, force: true });
     }

@@ -61,6 +61,12 @@ as `mdx/missing-component` warnings in `scan` and the generated Audit page.
 Unresolved MDX imports are replaced with safe placeholders that render their
 children or label as text. Fenced `mermaid` diagrams in `.md` and `.mdx` pages
 render with Mermaid in Rspress.
+Rspress pages also include a metadata dropdown that links to the source path or
+full remote URL at the resolved Git commit and offers assistant and editor
+actions (Claude, ChatGPT, GitHub Copilot, VS Code, IntelliJ IDEA). Local sources
+record repository-relative paths, commit hashes when available, and local
+editor links; remote sources use provider blob URLs pinned to the checkout
+commit.
 Pages that fail MDX compilation or rendering for any other reason are retried
 as plain Markdown instead of aborting `build`.
 Pass `--exclude <directory-or-glob>` one or more times to add source-relative

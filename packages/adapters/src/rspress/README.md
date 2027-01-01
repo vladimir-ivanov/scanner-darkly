@@ -9,6 +9,12 @@ The adapter writes pages beneath `docs/`, creates a deterministic nested
 sidebar, and starts the installed Rspress CLI. Source `README.md` files become
 `index.md` pages.
 
+The generated theme also renders a per-page metadata dropdown for every scanned
+Markdown document, using the page's source name, repository-relative path,
+resolved Git commit, audience, and outbound assistant/editor actions. Remote
+Git links use provider-specific blob URLs pinned to the resolved commit; local
+pages expose `file://`, VS Code, and IntelliJ IDEA links.
+
 ## Contributing
 
 Keep staging deterministic and idempotent. Only delete files recorded in the

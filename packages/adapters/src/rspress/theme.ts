@@ -279,6 +279,170 @@ body {
   font-size: 0.8rem;
 }
 
+.darkly-page-meta {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.65rem 0 0;
+}
+
+.darkly-page-meta__details {
+  position: relative;
+  max-width: 100%;
+}
+
+.darkly-page-meta__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  padding: 0.32rem 0.65rem;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rp-c-bg-soft) 90%, transparent);
+  box-shadow: var(--rp-shadow-1);
+  color: var(--rp-c-text-2);
+  cursor: pointer;
+  font-size: 0.74rem;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.darkly-page-meta__summary::-webkit-details-marker {
+  display: none;
+}
+
+.darkly-page-meta__summary::after {
+  content: "▾";
+  color: var(--rp-c-brand);
+  font-size: 0.68rem;
+}
+
+.darkly-page-meta__details[open] .darkly-page-meta__summary::after {
+  content: "▴";
+}
+
+.darkly-page-meta__summary:hover {
+  border-color: var(--rp-c-brand);
+  color: var(--rp-c-text-0);
+}
+
+.darkly-page-meta__label {
+  color: var(--rp-c-brand-dark);
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dark .darkly-page-meta__label {
+  color: var(--rp-c-brand-light);
+}
+
+.darkly-page-meta__path {
+  overflow: hidden;
+  max-width: 20rem;
+  text-overflow: ellipsis;
+}
+
+.darkly-page-meta__commit {
+  color: var(--rp-c-text-1);
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.68rem;
+}
+
+.darkly-page-meta__panel {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 30;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 0.85rem;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: var(--rp-radius);
+  background: var(--rp-c-bg-soft);
+  box-shadow: var(--rp-shadow-3);
+  color: var(--rp-c-text-1);
+  font-size: 0.78rem;
+}
+
+.darkly-page-meta__facts {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+}
+
+.darkly-page-meta__fact {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.darkly-page-meta__fact dt {
+  color: var(--rp-c-text-2);
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.darkly-page-meta__fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.darkly-page-meta__fact a {
+  color: var(--rp-c-brand-dark);
+  text-decoration: none;
+}
+
+.darkly-page-meta__fact a:hover {
+  text-decoration: underline;
+}
+
+.dark .darkly-page-meta__fact a {
+  color: var(--rp-c-brand-light);
+}
+
+.darkly-page-meta__fact code {
+  font-family: var(--rp-font-family-mono);
+  font-size: 0.72rem;
+}
+
+.darkly-page-meta__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--rp-c-divider-light);
+}
+
+.darkly-page-meta__action {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.58rem;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: 999px;
+  background: var(--rp-c-bg-alt);
+  color: var(--rp-c-text-1);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.darkly-page-meta__action:hover {
+  border-color: var(--rp-c-brand);
+  color: var(--rp-c-brand-dark);
+}
+
+.dark .darkly-page-meta__action:hover {
+  color: var(--rp-c-brand-light);
+}
+
 @media (max-width: 640px) {
   .rp-nav-screen .darkly-audience {
     max-width: 100%;
@@ -286,6 +450,10 @@ body {
 
   .darkly-audience__label {
     display: none;
+  }
+
+  .darkly-page-meta__path {
+    max-width: 11rem;
   }
 }
 

@@ -97,6 +97,12 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   navigation that filters sidebar navigation without changing canonical page
   URLs, mdBook groups chapters into configured audience parts, and `scan`/audit
   reports missing or invalid audience metadata.
+- **Per-page source metadata:** each Rspress Markdown page has a compact
+  metadata dropdown with its source, repository-relative path, full remote URL
+  when scanned from Git, resolved Git commit hash, and audience. Remote links
+  pin to the resolved commit (falling back to the configured ref), while local
+  pages link to the local file and add editor actions. Actions open the page in
+  Claude, ChatGPT, GitHub Copilot, VS Code, or IntelliJ IDEA when available.
 - **Deterministic architecture diagrams:** detects workspace manifests,
   `pnpm-workspace.yaml`, `Cargo.toml`, Prisma/SQL schemas, and
   `docker-compose.yml` files and generates workspace dependency graphs,

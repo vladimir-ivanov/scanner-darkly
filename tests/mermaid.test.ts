@@ -44,7 +44,9 @@ describe("mermaid diagrams", () => {
       expect(await readFile(join(siteDir, "rspress.config.mjs"), "utf8")).not.toContain(
         "mdx-mermaid",
       );
-      await expect(readFile(join(siteDir, "theme/index.tsx"), "utf8")).rejects.toThrow();
+      const plainTheme = await readFile(join(siteDir, "theme/index.tsx"), "utf8");
+      expect(plainTheme).not.toContain("mdx-mermaid");
+      expect(plainTheme).not.toContain("Mermaid");
 
       await stageRspress(siteDir, {
         ...site,
