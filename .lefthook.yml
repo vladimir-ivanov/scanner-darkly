@@ -11,4 +11,4 @@ pre-commit:
 pre-push:
   commands:
     checks:
-      run: npm run typecheck && npm run lint && npm test && npm run check:boundaries
+      run: npm run typecheck && npm run lint && npm test && npm run check:boundaries && npm run check:docs

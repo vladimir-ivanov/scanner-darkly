@@ -168,11 +168,12 @@ npm run serve
 ```
 
 The CLI prints the Scanner Darkly banner and local URL when the viewer is ready,
-and watches the repository's Markdown sources for changes. Add `--verbose` to
-show Rspress development logs:
+and watches the repository's Markdown sources for changes. Pass `--port <port>`
+to override `viewer.rspress.port`, and add `--verbose` to show Rspress
+development logs:
 
 ```sh
-npm run darkly -- serve --verbose
+npm run darkly -- serve --port 4000 --verbose
 ```
 
 Darkly stages Markdown before starting Rspress. Editing, adding, or removing
@@ -370,7 +371,8 @@ npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --so
 ```
 
 `build` generates a static site (HTML pages and their assets) and prints its
-output directory. Add `--verbose` to include Rspress build logs. When run
+output directory. Add `--verbose` to include Rspress build logs and `--timings`
+to print a build timing summary. When run
 interactively, the build shows numbered steps with elapsed time. With `--source`,
 it starts a production preview and opens the site in your browser; the command
 stays open until the preview stops. Press Ctrl+C to stop it; closing the
@@ -477,8 +479,7 @@ mount = "/"
 Git sources require the `git` executable.
 
 The self-hosted site includes package READMEs at several levels, a
-contribution guide, and an MDX architecture page rendered with an inline React
-SVG component (not Mermaid).
+contribution guide, and an MDX architecture page with a Mermaid diagram.
 
 Navigation depth is configurable with `nav.max_depth`. Set
 `nav.transparent = ["src", "lib"]` to elide those directory levels while
@@ -498,9 +499,12 @@ use a different repository. AI functionality and AI configuration are
 intentionally excluded.
 
 Run the scaffold checks with `npm run typecheck`, `npm run lint`, `npm test`,
-and `npm run check:boundaries`. The npm workspace uses Turborepo to coordinate
-package tasks, Oxlint for linting, and Oxfmt for formatting (`npm run format`
-applies formatting; `npm run format:check` verifies it).
+`npm run check:boundaries`, and `npm run check:docs`. The npm workspace uses
+Turborepo to coordinate package tasks, Oxlint for linting, and Oxfmt for
+formatting (`npm run format` applies formatting; `npm run format:check` verifies
+it). Contributor guidance for keeping Markdown, examples, and comments in sync
+with code changes lives in `AGENTS.md` and
+`.agents/skills/docs-sync/SKILL.md`.
 
 ### Package releases
 
@@ -511,4 +515,8 @@ the workspace packages are currently private.
 
 Lefthook installs language-agnostic Git hooks during dependency installation.
 Pre-commit formats and lints staged files, and pre-push runs typecheck, lint,
-tests, and the package-boundary check.
+tests, the package-boundary check, and the documentation-sync check. Git hooks
+and CI enforce deterministic checks; they do not launch an AI agent. Agents
+follow `AGENTS.md` and the contributor `docs-sync` skill to update prose and
+comments, while `npm run check:docs` catches missing CLI, configuration, and
+package documentation coverage.

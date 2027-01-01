@@ -28,13 +28,15 @@ npm run darkly -- serve --source https://github.com/biomejs/biome --ref main
 ```
 
 By default, `serve` prints the Scanner Darkly banner and local URL after the
-viewer is ready. Add `--verbose` to include Rspress development output; Rspress
-errors are shown in either mode. `build` prints the static output directory,
-containing generated HTML pages and assets. Interactive builds show numbered
-steps with elapsed time. With `--source`, they start a Rspress production
-preview and open it in the browser. The command stays open until the preview
-stops; press Ctrl+C or close the terminal to stop it. Pass `--no-open` to skip
-the preview. Add `--verbose` to include Rspress build output.
+viewer is ready. Pass `--port <port>` to override `viewer.rspress.port`. Add
+`--verbose` to include Rspress development output; Rspress errors are shown in
+either mode. `build` prints the static output directory, containing generated
+HTML pages and assets. Interactive builds show numbered steps with elapsed
+time. With `--source`, they start a Rspress production preview and open it in
+the browser. The command stays open until the preview stops; press Ctrl+C or
+close the terminal to stop it. Pass `--no-open` to skip the preview. Add
+`--verbose` to include Rspress build output and `--timings` to print a build
+timing summary.
 
 The `--source` option overrides sources from the config for that command and is
 repeatable. Pass multiple repositories with `--source <url> --source <url>` for
@@ -117,4 +119,6 @@ mount segments and optional source `label` drive Rspress navigation grouping.
 ## Contributing
 
 Keep process and filesystem side effects in the CLI or adapter boundary. Report
-source-specific errors with the source name and path.
+source-specific errors with the source name and path. Update CLI documentation,
+examples, and comments with any command or option change, then run
+`npm run check:docs` (see `AGENTS.md` and `.agents/skills/docs-sync/SKILL.md`).

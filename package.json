@@ -27,6 +27,7 @@
     "format:check": "oxfmt --check .",
     "test": "vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
     "prepare": "node scripts/prepare.mjs"
   },
   "dependencies": {
