@@ -51,7 +51,8 @@ workspace folders. The CLI owns config writes, local source watching, and
 process startup, while the adapter owns Rspress staging. Discovery never writes
 `darkly.toml` or infers audience metadata or navigation; the CLI only appends
 reviewed candidates when `--write` is passed, and navigation is derived from the
-saved mounts and optional source labels. The
+saved source configuration: multi-source Rspress sites list repositories at the
+sidebar root and keep mounts as URL prefixes. The
 [workspace package guide](../packages/README.md) explains the package
 responsibilities.
 

@@ -172,8 +172,9 @@ Candidates print to stdout for review by default; `--write` appends them to
 `darkly.toml` after validation. Discovery is language-agnostic, accepts generic
 YAML/JSON catalogs and Backstage entities, and leaves `name`, `label`, `ref`,
 `subdir`, and `mount` editable. It never infers audience metadata or navigation
-from workspace layout: navigation comes from the reviewed mounts and source
-labels, so `/services/orders` becomes **Services > Orders** in the sidebar.
+from workspace layout: multi-source sites list each repository at the root of
+the left sidebar using its source `label` (or `name`), so `/services/orders`
+appears as **Orders** at the sidebar root while keeping its mounted URL path.
 
 ## Find your way around
 

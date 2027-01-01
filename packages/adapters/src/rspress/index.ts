@@ -667,39 +667,66 @@ function formatMountSegment(segment: string): string {
     .join(" ");
 }
 
+function hasMultipleSources(pages: RspressPage[]): boolean {
+  const sources = new Set<string>();
+  for (const page of pages) {
+    if (page.generated) continue;
+    sources.add(page.sourceName);
+    if (sources.size > 1) return true;
+  }
+  return false;
+}
+
 function createSidebarTree(pages: RspressPage[]): SidebarNode {
   const root: SidebarNode = { name: "", pages: [], children: new Map() };
+  const multipleSources = hasMultipleSources(pages);
   for (const page of pages) {
     const mount = safeRelativePath(page.mount);
     let node = root;
-    const mountSegments = mount ? mount.split("/") : [];
-    for (const segment of mountSegments.slice(0, -1)) {
-      const mountKey = `@mount:${segment}`;
-      let mountGroup = node.children.get(mountKey);
-      if (!mountGroup) {
-        mountGroup = {
-          name: formatMountSegment(segment),
-          pages: [],
-          children: new Map(),
-        };
-        node.children.set(mountKey, mountGroup);
-      }
-      node = mountGroup;
-    }
-    if (mount) {
-      const sourceKey = `@source:${page.sourceName}:${mount}`;
-      let sourceRoot = node.children.get(sourceKey);
+    if (multipleSources) {
+      const sourceKey = `@source:${page.sourceName}`;
+      let sourceRoot = root.children.get(sourceKey);
       if (!sourceRoot) {
         sourceRoot = {
           name: page.sourceLabel ?? page.sourceName,
-          ...(page.sourceLabel ? { label: page.sourceLabel } : {}),
+          label: page.sourceLabel ?? formatMountSegment(page.sourceName),
           sourceRoot: true,
           pages: [],
           children: new Map(),
         };
-        node.children.set(sourceKey, sourceRoot);
+        root.children.set(sourceKey, sourceRoot);
       }
       node = sourceRoot;
+    } else {
+      const mountSegments = mount ? mount.split("/") : [];
+      for (const segment of mountSegments.slice(0, -1)) {
+        const mountKey = `@mount:${segment}`;
+        let mountGroup = node.children.get(mountKey);
+        if (!mountGroup) {
+          mountGroup = {
+            name: formatMountSegment(segment),
+            pages: [],
+            children: new Map(),
+          };
+          node.children.set(mountKey, mountGroup);
+        }
+        node = mountGroup;
+      }
+      if (mount) {
+        const sourceKey = `@source:${page.sourceName}:${mount}`;
+        let sourceRoot = node.children.get(sourceKey);
+        if (!sourceRoot) {
+          sourceRoot = {
+            name: page.sourceLabel ?? page.sourceName,
+            ...(page.sourceLabel ? { label: page.sourceLabel } : {}),
+            sourceRoot: true,
+            pages: [],
+            children: new Map(),
+          };
+          node.children.set(sourceKey, sourceRoot);
+        }
+        node = sourceRoot;
+      }
     }
 
     const parts = safeRelativePath(page.relPath).split("/");
@@ -896,7 +923,7 @@ function rspressConfig(
       logoText: scannerDarklyWordmark,
       nav: [{ text: "Audit", link: `/${auditPagePath(site).replace(/\.md$/i, "")}/` }],
       sidebar: {
-        "/": [{ text: site.title, items: sidebar }],
+        "/": hasMultipleSources(site.pages) ? sidebar : [{ text: site.title, items: sidebar }],
       },
     },
     markdown: {

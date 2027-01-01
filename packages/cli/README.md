@@ -41,7 +41,8 @@ timing summary.
 The `--source` option overrides sources from the config for that command and is
 repeatable. Pass multiple repositories with `--source <url> --source <url>` for
 a one-off multi-repo site; persistent multi-repo sites should keep one
-`[[sources]]` block per repository in `darkly.toml`. A single `--source` uses
+`[[sources]]` block per repository in `darkly.toml`. Multi-source Rspress sites
+list each repository as a root-level sidebar group. A single `--source` uses
 the configured mount for a one-off preview, while multiple `--source` values
 mount each repository under its derived source name. `--ref` accepts a branch,
 tag, or commit, and `--subdir` selects a directory inside the checkout; both
@@ -120,8 +121,9 @@ cannot be combined with `--write`.
 
 Discovery does not assume a language or stack, does not generate audience
 metadata, and does not derive navigation from workspace layout. Reviewers can
-edit `name`, `label`, `url`/`path`, `ref`, `subdir`, and `mount`; the saved
-mount segments and optional source `label` drive Rspress navigation grouping.
+edit `name`, `label`, `url`/`path`, `ref`, `subdir`, and `mount`; multi-source
+sites list each source at the Rspress sidebar root using its `label` or derived
+name while `mount` remains its URL prefix.
 
 ## Contributing
 

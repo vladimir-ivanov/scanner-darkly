@@ -24,7 +24,9 @@ Use Scanner Darkly when you want to:
   GitHub, GitLab, Azure DevOps, or generic Git repository directly, with cached
   checkouts and optional shallow/sparse fetching.
 - **Combine repositories:** mount several `[[sources]]` into one documentation
-  tree with deterministic navigation and ordering.
+  tree with deterministic navigation and ordering. Multi-source Rspress sites
+  list each repository as a root-level group in the left sidebar while mounts
+  keep their URL paths.
 - **Reviewable source discovery:** run `darkly discover` against generic YAML or
   JSON catalogs (including Backstage catalog entities) or explicit workspace
   folders to generate editable `[[sources]]` candidates. Discovery suggests
@@ -133,8 +135,9 @@ replacement for them. It is not a Storybook competitor or an authoring CMS.
   links, anchors, missing assets, missing MDX components, and audience warnings.
 - **Navigation and build controls:** UI/CLI controls for maximum depth,
   transparent directories, collapsed directory chains, `--min-readme-words`,
-  custom source labels, mount-derived nested sidebar groups, static builds,
-  `--output`, local serve with live reload, and static preview.
+  custom source labels, root-level repository groups in multi-source sidebars,
+  mount-derived nested groups for single-source sites, static builds, `--output`,
+  local serve with live reload, and static preview.
 
 The default `darkly.toml` scans this repository's own Markdown, so the docs
 site is also the first real example of Scanner Darkly. GitHub repositories can
@@ -230,11 +233,11 @@ detection:
   Java, Python, JavaScript, or any other language manifest.
 - It never invents `audience_defaults`, audience tabs, or page metadata, and it
   never derives narration or navigation from an IDE workspace layout.
-- Navigation follows the reviewed configuration. Rspress groups mounted sources
-  by mount segments (`/services/orders` becomes **Services > Orders**) and uses
-  each source's optional `label` as its editable display title. Existing source
-  locations are skipped, and colliding names or suggested mounts are suffixed
-  deterministically.
+- Navigation follows the reviewed configuration. Multi-source Rspress sites
+  list each repository at the sidebar root (`/services/orders` keeps that URL
+  while appearing as **Orders**) and use each source's optional `label` as its
+  editable display title. Existing source locations are skipped, and colliding
+  names or suggested mounts are suffixed deterministically.
 
 ### Architecture diagrams
 
@@ -496,8 +499,11 @@ its own title as a navigation group, with sibling pages beneath it. Even a
 single sibling file remains nested under that group. Collapsed directory
 chains use the README title when present and do not add directory-name
 prefixes. Set an optional `label = "Orders"` on any `[[sources]]` entry to
-override its navigation display title, and use mount segments to organize
-sources into nested groups.
+override its navigation display title. Multi-source sites show each repository
+as a root-level group in the sidebar in config order; `mount` still controls its
+URL path, so `/services/orders` stays at that route while appearing as
+**Orders** at the sidebar root. Single-source sites keep mount-derived nested
+groups.
 `nav.collapse_chains = true` folds single-child directories without a README
 into one navigation group. The repository config uses a depth limit of three
 and enables both options.

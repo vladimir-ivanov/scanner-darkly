@@ -517,7 +517,7 @@ describe("Rspress staging", () => {
     expect(JSON.stringify(sidebar)).not.toMatch(/"\[platform\]/);
   });
 
-  it("groups mounted sources by mount path and uses editable source labels", () => {
+  it("lists each source as a root-level repository group in multi-source sites", () => {
     const workspacePage = (
       sourceName: string,
       sourceLabel: string,
@@ -545,22 +545,17 @@ describe("Rspress staging", () => {
 
     expect(sidebar).toEqual([
       {
-        text: "Services",
+        text: "Orders",
         items: [
-          {
-            text: "Orders",
-            items: [
-              { text: "API", link: "/services/orders/API/" },
-              { text: "Runbook", link: "/services/orders/Runbook/" },
-            ],
-          },
-          {
-            text: "Payments",
-            items: [
-              { text: "API", link: "/services/payments/API/" },
-              { text: "Runbook", link: "/services/payments/Runbook/" },
-            ],
-          },
+          { text: "API", link: "/services/orders/API/" },
+          { text: "Runbook", link: "/services/orders/Runbook/" },
+        ],
+      },
+      {
+        text: "Payments",
+        items: [
+          { text: "API", link: "/services/payments/API/" },
+          { text: "Runbook", link: "/services/payments/Runbook/" },
         ],
       },
       {
@@ -571,5 +566,110 @@ describe("Rspress staging", () => {
         ],
       },
     ]);
+  });
+
+  it("links each repository group from its root README in multi-source sites", () => {
+    const sidebar = buildRspressSidebar(
+      [
+        {
+          ...page("README.md", "# Orders overview\n"),
+          sourceName: "orders",
+          sourceLabel: "Orders",
+          mount: "/services/orders",
+          title: "Orders overview",
+        },
+        {
+          ...page("guide.md", "# Guide\n"),
+          sourceName: "orders",
+          mount: "/services/orders",
+          title: "Guide",
+        },
+        {
+          ...page("README.md", "# Payments overview\n"),
+          sourceName: "payments",
+          mount: "/services/payments",
+          title: "Payments overview",
+        },
+      ],
+      4,
+    );
+
+    expect(sidebar).toEqual([
+      {
+        text: "Orders",
+        link: "/services/orders/",
+        items: [{ text: "Guide", link: "/services/orders/guide/" }],
+      },
+      {
+        text: "Payments",
+        link: "/services/payments/",
+      },
+    ]);
+  });
+
+  it("keeps nested mount groups for single-source sites", () => {
+    const sidebar = buildRspressSidebar(
+      [
+        {
+          ...page("API.md", "# API\n"),
+          sourceName: "orders",
+          sourceLabel: "Orders",
+          mount: "/services/orders",
+          title: "API",
+        },
+      ],
+      4,
+    );
+
+    expect(sidebar).toEqual([
+      {
+        text: "Services",
+        items: [
+          {
+            text: "Orders",
+            items: [{ text: "API", link: "/services/orders/API/" }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("renders repository groups directly in the root sidebar for multi-source sites", async () => {
+    const siteDir = await mkdtemp(join(tmpdir(), "darkly-rspress-multi-source-"));
+    try {
+      await stageRspress(siteDir, {
+        title: "Multi Docs",
+        base: "/",
+        maxDepth: 4,
+        port: 3000,
+        pages: [
+          {
+            ...page("API.md", "# API\n"),
+            sourceName: "orders",
+            sourceLabel: "Orders",
+            mount: "/services/orders",
+            title: "API",
+          },
+          {
+            ...page("API.md", "# API\n"),
+            sourceName: "payments",
+            sourceLabel: "Payments",
+            mount: "/services/payments",
+            title: "API",
+          },
+        ],
+      });
+      const config = await readFile(join(siteDir, "rspress.config.mjs"), "utf8");
+      const sidebarSection = config.slice(
+        config.indexOf('"sidebar"'),
+        config.indexOf('"markdown"'),
+      );
+      expect(sidebarSection).toContain('"text": "Orders"');
+      expect(sidebarSection).toContain('"text": "Payments"');
+      expect(sidebarSection).not.toContain('"text": "Services"');
+      expect(sidebarSection).not.toContain('"text": "Multi Docs"');
+    } finally {
+      await rm(siteDir, { recursive: true, force: true });
+    }
   });
 });

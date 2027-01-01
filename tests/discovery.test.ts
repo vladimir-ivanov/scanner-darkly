@@ -458,7 +458,7 @@ describe("darkly discover", () => {
     }
   });
 
-  it("builds discovered workspace sources with edited labels and mount-based navigation", async () => {
+  it("builds discovered workspace sources with root-level repository navigation", async () => {
     const root = await mkdtemp(join(process.cwd(), ".darkly-discover-build-"));
     try {
       const workspace = join(root, "workspace");
@@ -502,9 +502,10 @@ describe("darkly discover", () => {
         join(root, "cache", "site", "rspress", "rspress.config.mjs"),
         "utf8",
       );
-      expect(rspressConfig).toContain('"text": "Services"');
+      expect(rspressConfig).not.toContain('"text": "Services"');
       expect(rspressConfig).toContain('"text": "Orders"');
       expect(rspressConfig).toContain('"text": "Payments"');
+      expect(rspressConfig).toContain('"link": "/services/orders/API/"');
       expect(rspressConfig).not.toContain("orders-service-local");
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -7,7 +7,9 @@ audience: contribute
 
 The adapter writes pages beneath `docs/`, creates a deterministic nested
 sidebar, and starts the installed Rspress CLI. Source `README.md` files become
-`index.md` pages.
+`index.md` pages. Multi-source sites render each repository as a root-level
+group in the left sidebar, linked from its root README when present; mounts
+remain URL prefixes. Single-source sites keep mount-derived nested groups.
 
 The generated theme also renders a per-page metadata dropdown for every scanned
 Markdown document, using the page's source name, repository-relative path,
