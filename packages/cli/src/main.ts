@@ -1,3 +1,4 @@
+import { ensureSupportedNodeVersion } from "./node-version.js";
 import { resolve, dirname, relative, sep, isAbsolute, posix, join } from "node:path";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -54,6 +55,7 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { openInBrowser } from "./open-browser.js";
 import { startSpinner, withSpinner } from "./spinner.js";
+import { formatTimingSummary, StageTimer } from "./timings.js";
 
 const program = new Command();
 const defaultConfigPath = "darkly.toml";
@@ -768,7 +770,7 @@ program
     styleSubcommandText: (text) => chalk.green(text),
     styleSubcommandDescription: (text) => chalk.dim(text),
   })
-  .option("--timings", "print per-stage timings (available in a later milestone)")
+  .option("--timings", "print a per-stage build timing summary")
   .option("--non-interactive", "disable Git credential prompts")
   .option("--no-cache", "disable the persistent Git source cache")
   .option("--no-refresh", "reuse cached Git branches without fetching updates");
@@ -789,12 +791,15 @@ async function prepareSite(
   nonInteractive = program.opts().nonInteractive === true || process.env.CI === "true",
   allowDiagramPrompt = false,
 ) {
+  const timer = new StageTimer(program.opts().timings === true);
+  timer.start("configuration");
   const absoluteConfigPath = resolve(configPath);
   const config = await loadRuntimeConfig(absoluteConfigPath);
   const selectedSources = configuredSources(config, sourceOverride, additionalExcludes);
   if (selectedSources.length === 0) {
     throw new Error(`No sources configured in ${absoluteConfigPath}.`);
   }
+  timer.end("configuration");
 
   const configDirectory = dirname(absoluteConfigPath);
   const sourceCache = sourceCacheSettings(config);
@@ -803,6 +808,7 @@ async function prepareSite(
   const assets: RspressAsset[] = [];
   const missingAssets: RspressMissingAsset[] = [];
   const sourceArtifacts: SourceArtifacts[] = [];
+  timer.start("source scanning");
   for (const source of selectedSources) {
     if (!source.url && !source.path) {
       throw new Error(`Source "${source.name}" has no repository URL or local path.`);
@@ -901,7 +907,9 @@ async function prepareSite(
     }
     pages.push(...sourcePages);
   }
+  timer.end("source scanning");
 
+  timer.start("page processing");
   let enabledDiagrams = config.diagrams?.enabled;
   if (
     enabledDiagrams === undefined &&
@@ -969,7 +977,9 @@ async function prepareSite(
     pathContains(localCacheDir, configDirectory) ||
     sources.some((source) => pathContains(localCacheDir, source.root));
   await ensureProjectCacheIgnore(localCacheDir, cacheContainsUserData);
+  timer.end("page processing");
 
+  timer.start("viewer staging");
   if (config.viewer.target === "mdbook") {
     const siteDir = resolve(localCacheDir, "site/mdbook");
     await stageMdBook(siteDir, {
@@ -978,7 +988,8 @@ async function prepareSite(
       mdBookBinary: config.viewer.mdbook.binary,
       audience,
     });
-    return { config, siteDir, sources, port: config.viewer.rspress.port };
+    timer.end("viewer staging");
+    return { config, siteDir, sources, port: config.viewer.rspress.port, timings: timer };
   }
 
   const siteDir = resolve(localCacheDir, "site/rspress");
@@ -1029,7 +1040,8 @@ async function prepareSite(
     audience,
     ...(outDir ? { outDir } : {}),
   });
-  return { config, siteDir, sources, port: config.viewer.rspress.port };
+  timer.end("viewer staging");
+  return { config, siteDir, sources, port: config.viewer.rspress.port, timings: timer };
 }
 
 async function startServer(
@@ -1760,8 +1772,10 @@ program
               : undefined;
         if (output === undefined) temporaryOutputDir = outputDir;
         const started = Date.now();
+        const timingsEnabled = program.opts().timings === true;
+        const staticBuildTimer = new StageTimer(timingsEnabled);
         const spinnerEnabled = process.stderr.isTTY && verbose !== true;
-        const { siteDir } = await withSpinner(
+        const { siteDir, timings } = await withSpinner(
           "Step 1/2: Scanning and staging documentation",
           () =>
             prepareSite(
@@ -1778,13 +1792,27 @@ program
         if (config.viewer.target === "mdbook") {
           await withSpinner(
             "Step 2/2: Building static site",
-            () => runMdBook(siteDir, "build", config.viewer.mdbook.binary),
+            () =>
+              staticBuildTimer.measure("mdBook build", () =>
+                runMdBook(siteDir, "build", config.viewer.mdbook.binary),
+              ),
             spinnerEnabled,
           );
+          if (timingsEnabled) {
+            console.log(
+              formatTimingSummary(
+                [...timings.getEntries(), ...staticBuildTimer.getEntries()],
+                Date.now() - started,
+              ),
+            );
+          }
         } else {
           await withSpinner(
             "Step 2/2: Building static site",
-            () => runRspress(siteDir, "build", { verbose: verbose === true }),
+            () =>
+              staticBuildTimer.measure("Rspress build", () =>
+                runRspress(siteDir, "build", { verbose: verbose === true }),
+              ),
             spinnerEnabled,
           );
           temporaryOutputDir = undefined;
@@ -1793,6 +1821,15 @@ program
           console.log(chalk.bold.cyan(scannerDarklyWordmark));
           console.log(chalk.dim("Documentation build complete."));
           console.log(`\n  ${chalk.dim("Static site")} ${chalk.cyan(staticSiteDir)}\n`);
+          if (timingsEnabled) {
+            console.log(
+              formatTimingSummary(
+                [...timings.getEntries(), ...staticBuildTimer.getEntries()],
+                Date.now() - started,
+              ),
+            );
+            console.log();
+          }
           if (sourceOverride.length > 0 && open !== false && process.stdout.isTTY) {
             const previewSpinner = startSpinner("Starting static preview");
             try {
@@ -1833,9 +1870,6 @@ program
               throw error;
             }
           }
-        }
-        if (program.opts().timings) {
-          console.log(`Build timings: ${Date.now() - started}ms total`);
         }
       } catch (error) {
         if (temporaryOutputDir) {
@@ -1915,5 +1949,12 @@ program
       }
     },
   );
+
+try {
+  ensureSupportedNodeVersion();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 
 await program.parseAsync(process.argv);

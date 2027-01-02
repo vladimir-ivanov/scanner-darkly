@@ -391,7 +391,7 @@ npx --yes --package=github:vladimir-ivanov/scanner-darkly#main darkly build --so
 
 `build` generates a static site (HTML pages and their assets) and prints its
 output directory. Add `--verbose` to include Rspress build logs and `--timings`
-to print a build timing summary. When run
+to print per-stage scan, staging, and build durations. When run
 interactively, the build shows numbered steps with elapsed time. With `--source`,
 it starts a production preview and opens the site in your browser; the command
 stays open until the preview stops. Press Ctrl+C to stop it; closing the
@@ -515,7 +515,20 @@ subdir = "."
 mount = "/"
 ```
 
-Git sources require the `git` executable.
+Git sources require the `git` executable. Azure DevOps and SSH repositories use
+the same source syntax:
+
+```sh
+npm run darkly -- build \
+  --source https://dev.azure.com/<org>/<project>/_git/<repository> \
+  --ref main
+
+npm run darkly -- build \
+  --source git@ssh.dev.azure.com:v3/<org>/<project>/<repository>
+```
+
+For private HTTPS repositories, provide credentials through Git's normal
+credential helper or `DARKLY_GIT_TOKEN`; never embed tokens in `darkly.toml`.
 
 The self-hosted site includes package READMEs at several levels, a
 contribution guide, and an MDX architecture page with a Mermaid diagram.

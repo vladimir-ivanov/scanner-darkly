@@ -17,5 +17,12 @@ await build({
     "zod",
   ],
   outfile: "dist/darkly.mjs",
-  banner: { js: "#!/usr/bin/env node" },
+  banner: {
+    js: `#!/usr/bin/env node
+const [darklyNodeMajor, darklyNodeMinor] = process.versions.node.split(".").map(Number);
+if (darklyNodeMajor < 22 || (darklyNodeMajor === 22 && darklyNodeMinor < 12)) {
+  console.error(\`Scanner Darkly requires Node.js >=22.12.0. Current version: \${process.versions.node}.\`);
+  process.exit(1);
+}`,
+  },
 });

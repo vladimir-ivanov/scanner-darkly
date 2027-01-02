@@ -5,8 +5,9 @@ audience: consume
 
 # Command-line package
 
-The CLI scans local or Git Markdown sources and stages a Rspress project. `build`
-generates a static site with HTML pages and assets; `serve` starts the live
+The CLI requires Node.js 22.12 or newer and exits with an actionable message on
+older versions. It scans local or Git Markdown sources and stages a Rspress
+project. `build` generates a static site with HTML pages and assets; `serve` starts the live
 development server and watches Markdown sources for changes. Git checkouts are
 cached in the per-user platform cache (for example
 `~/.cache/scanner-darkly/sources` on Linux or
@@ -43,8 +44,8 @@ HTML pages and assets. Interactive builds show numbered steps with elapsed
 time. With `--source`, they start a Rspress production preview and open it in
 the browser. The command stays open until the preview stops; press Ctrl+C or
 close the terminal to stop it. Pass `--no-open` to skip the preview. Add
-`--verbose` to include Rspress build output and `--timings` to print a build
-timing summary.
+`--verbose` to include Rspress build output and `--timings` to print per-stage
+scan, staging, and static-build durations.
 
 The `--source` option overrides sources from the config for that command and is
 repeatable. Pass multiple repositories with `--source <url> --source <url>` for

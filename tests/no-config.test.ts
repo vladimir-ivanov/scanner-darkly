@@ -96,7 +96,14 @@ describe("zero-config mode", () => {
         "---\naudience: consume\n---\n# Local Docs\n\nBuild without a config file.\n",
       );
 
-      await runCli(["build", "--no-open"], root);
+      const build = await runCli(["build", "--no-open", "--timings"], root);
+      expect(build.stdout).toContain("Timing summary:");
+      expect(build.stdout).toContain("configuration");
+      expect(build.stdout).toContain("source scanning");
+      expect(build.stdout).toContain("page processing");
+      expect(build.stdout).toContain("viewer staging");
+      expect(build.stdout).toContain("Rspress build");
+      expect(build.stdout).toContain("Total");
 
       const htmlPath = join(root, ".darkly-cache", "site", "rspress", "doc_build", "index.html");
       await expect(stat(htmlPath)).resolves.toBeDefined();
